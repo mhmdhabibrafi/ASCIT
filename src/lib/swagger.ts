@@ -9,24 +9,21 @@ export const apiDocumentation = {
   openapi: "3.0.0",
   info: {
     title: "ASCIT - Asset Care Information Technology System API",
-    description: "API untuk manajemen aset IT di RS Awal Bros Panam dengan AI Decision Support",
+    description: "API ASCIT untuk inventaris, pemeliharaan, pelaporan, dan rekomendasi aset IT.",
     version: systemBrand.version,
     contact: {
-      name: "IT Department",
-      email: "it@awalbrosmedia.id",
+      name: "Dukungan ASCIT",
+      url: "https://github.com/mhmdhabibrafi/ASCIT/issues",
     },
     license: {
-      name: "MIT",
+      name: "Proprietary",
+      url: "https://github.com/mhmdhabibrafi/ASCIT/blob/main/LICENSE",
     },
   },
   servers: [
     {
-      url: "http://localhost:3000/api",
-      description: "Development Server",
-    },
-    {
-      url: "https://ascit.awalbrosmedia.id/api",
-      description: "Production Server",
+      url: "/api",
+      description: "Server ASCIT aktif",
     },
   ],
   components: {

@@ -73,12 +73,9 @@ function buildPrintDocument({
     @page { size: A4 portrait; margin: 12mm; }
     * { box-sizing: border-box; }
     body { margin: 0; padding: 24px; font-family: 'Segoe UI', system-ui, sans-serif; font-size: 11pt; color: #1e293b; background: #fff; line-height: 1.5; }
-    .header-print { display: flex; justify-content: space-between; align-items: center; width: 100%; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 24px; }
-    .header-left { display: flex; align-items: center; gap: 12px; }
-    .header-left img { height: 40px; }
-    .header-right { text-align: right; }
-    .header-right .brand { color: #059669; font-size: 14pt; font-weight: 900; margin: 0; letter-spacing: 0.5px; }
-    .header-right .subtitle { color: #64748b; font-size: 9pt; font-weight: 700; margin: 0; }
+    .header-print { border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 24px; }
+    .header-print .brand { color: #059669; font-size: 14pt; font-weight: 900; margin: 0; letter-spacing: 0.5px; }
+    .header-print .subtitle { color: #64748b; font-size: 9pt; font-weight: 700; margin: 0; }
     h1 { font-size: 16pt; font-weight: 800; text-align: center; margin: 0 0 16px; color: #0f172a; text-transform: uppercase; }
     
     .info-bar { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 10px; }
@@ -98,19 +95,13 @@ function buildPrintDocument({
     .signature { text-align: center; width: 250px; }
     .signature-date { margin-bottom: 8px; font-size: 10px; }
     .signature-title { margin-bottom: 60px; font-size: 10px; }
-    .signature-name { font-weight: bold; font-size: 10px; }
-    .signature-nip { margin-top: 4px; font-size: 10px; border-top: 1px solid #000; padding-top: 4px; display: inline-block; min-width: 150px; }
+    .signature-name { font-size: 10px; border-top: 1px solid #000; padding-top: 4px; display: inline-block; min-width: 150px; }
   </style>
 </head>
 <body>
   <div class="header-print">
-    <div class="header-left">
-      <img src="/images/rs-awal-bros-logo.png" alt="Awal Bros" onerror="this.style.display='none'" />
-    </div>
-    <div class="header-right">
-      <div class="brand">ASCIT</div>
-      <div class="subtitle">Asset Care Information Technology System</div>
-    </div>
+    <div class="brand">${escapeHtml(systemBrand.name)}</div>
+    <div class="subtitle">${escapeHtml(systemBrand.subtitle)}</div>
   </div>
 
   <h1>${escapeHtml(reportLabel.toUpperCase())}</h1>
@@ -135,10 +126,9 @@ function buildPrintDocument({
 
   <div class="footer">
     <div class="signature">
-      <div class="signature-date">Pekanbaru, ${escapeHtml(documentDate)}</div>
+      <div class="signature-date">${escapeHtml(documentDate)}</div>
       <div class="signature-title">Mengetahui,<br/>Penanggung Jawab IT</div>
-      <div class="signature-name">Arpi Nanda Putra</div>
-      <div class="signature-nip">NIP/NIK: -</div>
+      <div class="signature-name">Nama terang</div>
     </div>
   </div>
 </body>

@@ -46,7 +46,7 @@ import { Field, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { ExportPreviewModal } from "@/components/ui/export-preview";
 import { MetricCard } from "@/components/ui/metric-card";
-import { hospitalBrand, systemBrand } from "@/lib/branding";
+import { systemBrand } from "@/lib/branding";
 import { cn, formatDateTime, humanizeEnum, humanizeSystemText, toCsv } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { AiDecisionClient } from "@/components/dashboard/ai-decision-client";
@@ -277,9 +277,9 @@ function buildPrintDocument(rows: RecommendationRow[], stats: { total: number; c
 <body>
   <section class="header">
     <div>
-      <div class="brand">${escapeHtml(systemBrand.name)} / ${escapeHtml(hospitalBrand.division)}</div>
+      <div class="brand">${escapeHtml(systemBrand.name)}</div>
       <h1>Rekomendasi Penggantian</h1>
-      <div class="subtitle">${escapeHtml(systemBrand.subtitle)} - ${escapeHtml(hospitalBrand.site)}</div>
+      <div class="subtitle">${escapeHtml(systemBrand.subtitle)}</div>
     </div>
     <div class="meta">
       <div>Dicetak: ${escapeHtml(printedAt)}</div>

@@ -1,9 +1,8 @@
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarDays, CheckCircle2, ChevronRight, Clock3, Cpu, ExternalLink, HardDrive, Hospital, Laptop, MapPin, MemoryStick, PackageSearch, ShieldCheck, Tag, UserRound, Wrench } from "lucide-react";
 import { requireSession } from "@/lib/api";
-import { hospitalBrand, systemBrand } from "@/lib/branding";
+import { systemBrand } from "@/lib/branding";
 import { prisma } from "@/lib/prisma";
 import { formatDate, humanizeEnum } from "@/lib/utils";
 
@@ -72,7 +71,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.13),transparent_38%),radial-gradient(circle_at_bottom_left,rgba(14,116,144,0.09),transparent_35%)]" />
       <header className="relative z-10 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
         <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
-          <Image src="/images/rs-awal-bros-logo.png" alt="RS Awal Bros" width={160} height={28} className="h-7 w-auto object-contain object-left" priority />
+          <span className="text-xl font-black tracking-tight text-emerald-800">{systemBrand.name}</span>
           <Link
             href={session ? "/dashboard" : `/login?callbackUrl=${encodeURIComponent(`/public/assets/${token}`)}`}
             className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2"
@@ -156,7 +155,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 text-center text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:text-left sm:px-6">
           <div>
             <span className="font-bold text-slate-600">Copyright &copy; {new Date().getFullYear()}</span>{" "}
-            <span className="font-bold text-emerald-700">{hospitalBrand.name}</span>. All rights reserved.
+            <span className="font-bold text-emerald-700">Muhammad Habib Rafi</span>. All rights reserved.
           </div>
           <div className="font-medium text-slate-400">
             <b className="text-slate-600">{systemBrand.name}</b> v{systemBrand.version}

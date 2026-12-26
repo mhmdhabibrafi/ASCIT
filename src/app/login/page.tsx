@@ -52,12 +52,6 @@ export default function LoginPage() {
 
       <Card className="relative w-full max-w-[430px] p-7 sm:p-8 shadow-2xl border-slate-200/80 animate-page-in">
         <div className="mb-6 mt-2 flex flex-col items-center text-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/images/rs-awal-bros-logo.png"
-            alt="RS Awal Bros"
-            className="mb-4 h-16 sm:h-20 w-auto max-w-[280px] sm:max-w-[340px] object-contain drop-shadow-sm transition-all"
-          />
           <h1 className="text-3xl font-black tracking-tight text-slate-950">{systemBrand.name}</h1>
           <p className="mt-1.5 text-sm font-semibold leading-6 text-slate-600">{systemBrand.subtitle}</p>
         </div>

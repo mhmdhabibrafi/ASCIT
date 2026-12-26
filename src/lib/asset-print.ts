@@ -1,3 +1,5 @@
+import { systemBrand } from "@/lib/branding";
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -61,39 +63,12 @@ export function buildSingleAssetQrLabelHtml(asset: PrintableAssetData): string {
     /* Top Header Section */
     .header-row {
       display: flex;
-      height: 11mm;
-      border-bottom: 2px solid #000;
-      width: 100%;
-    }
-    .header-left {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0 2mm;
-      border-right: 2px solid #000;
-      min-width: 0;
-    }
-    .rs-title {
-      color: #dc2626;
-      font-size: 16pt;
-      font-weight: 900;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-      font-family: 'Arial Black', 'Trebuchet MS', 'Impact', system-ui, sans-serif;
-      line-height: 1;
-      text-align: center;
-      white-space: nowrap;
-    }
-    .header-right {
-      width: 33mm;
-      flex-shrink: 0;
-      display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 1mm;
-      text-align: center;
+      height: 11mm;
+      border-bottom: 2px solid #000;
+      width: 100%;
     }
     .ascit-title {
       color: #059669;
@@ -183,13 +158,8 @@ export function buildSingleAssetQrLabelHtml(asset: PrintableAssetData): string {
 <body>
   <div class="label-card">
     <div class="header-row">
-      <div class="header-left">
-        <div class="rs-title">RS AWAL BROS</div>
-      </div>
-      <div class="header-right">
-        <div class="ascit-title">ASCIT</div>
-        <div class="ascit-subtitle">Asset Care Information Technology System</div>
-      </div>
+      <div class="ascit-title">${escapeHtml(systemBrand.name)}</div>
+      <div class="ascit-subtitle">${escapeHtml(systemBrand.subtitle)}</div>
     </div>
     <div class="main-row">
       <div class="qr-container">
@@ -219,13 +189,8 @@ export function buildMultipleAssetQrLabelsHtml(assets: PrintableAssetData[]): st
       return `<section class="label-page">
       <div class="label-card">
         <div class="header-row">
-          <div class="header-left">
-            <div class="rs-title">RS AWAL BROS</div>
-          </div>
-          <div class="header-right">
-            <div class="ascit-title">ASCIT</div>
-            <div class="ascit-subtitle">Asset Care Information Technology System</div>
-          </div>
+          <div class="ascit-title">${escapeHtml(systemBrand.name)}</div>
+          <div class="ascit-subtitle">${escapeHtml(systemBrand.subtitle)}</div>
         </div>
         <div class="main-row">
           <div class="qr-container">
@@ -296,39 +261,12 @@ export function buildMultipleAssetQrLabelsHtml(assets: PrintableAssetData[]): st
     /* Top Header Section */
     .header-row {
       display: flex;
-      height: 11mm;
-      border-bottom: 2px solid #000;
-      width: 100%;
-    }
-    .header-left {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0 2mm;
-      border-right: 2px solid #000;
-      min-width: 0;
-    }
-    .rs-title {
-      color: #dc2626;
-      font-size: 16pt;
-      font-weight: 900;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-      font-family: 'Arial Black', 'Trebuchet MS', 'Impact', system-ui, sans-serif;
-      line-height: 1;
-      text-align: center;
-      white-space: nowrap;
-    }
-    .header-right {
-      width: 33mm;
-      flex-shrink: 0;
-      display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 1mm;
-      text-align: center;
+      height: 11mm;
+      border-bottom: 2px solid #000;
+      width: 100%;
     }
     .ascit-title {
       color: #059669;

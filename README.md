@@ -1,30 +1,25 @@
 <div align="center">
 
 # ASCIT
-### **Asset Care Information Technology System**
-*Next-Generation Enterprise IT Asset & Lifecycle Management System with Local AI Decision Support*
+**Asset Care Information Technology System**
 
-[![Release](https://img.shields.io/github/v/tag/mhmdhabibrafi/ASCIT?label=release&color=emerald&style=for-the-badge)](https://github.com/mhmdhabibrafi/ASCIT/releases)
-[![Next.js 15](https://img.shields.io/badge/Next.js-15.5-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Prisma ORM](https://img.shields.io/badge/Prisma-6.x-2D3748?style=for-the-badge&logo=prisma&logoColor=white)](https://www.prisma.io/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
-[![License](https://img.shields.io/badge/License-Proprietary-dc2626?style=for-the-badge)](./LICENSE)
+Manajemen aset IT dan pemeliharaan preventif untuk rumah sakit dan perusahaan, dengan rekomendasi AI lokal.
 
-<br/>
-
-[🌟 Repositori](https://github.com/mhmdhabibrafi/ASCIT) • [🐛 Laporkan Bug (Issues)](https://github.com/mhmdhabibrafi/ASCIT/issues) • [📖 Panduan Docker](./INSTALL-DOCKER-UBUNTU.md) • [📜 Lisensi](./LICENSE)
+[Lisensi komersial](#lisensi-komersial) · [Panduan Docker](./INSTALL-DOCKER-UBUNTU.md) · [Rilis](https://github.com/mhmdhabibrafi/ASCIT/releases) · [Bantuan teknis](https://github.com/mhmdhabibrafi/ASCIT/issues)
 
 </div>
 
 ---
 
-## 📌 Ringkasan Sistem & Latar Belakang
+## Ringkasan
 
-**ASCIT (Asset Care Information Technology System)** adalah platform perangkat lunak manajemen inventaris, siklus pakai (*lifecycle*), pemeliharaan (*maintenance*), mutasi, dan pengawasan alokasi jaringan (IP Address) aset IT kelas enterprise.
+**ASCIT** mencatat inventaris, lokasi, mutasi, pemeliharaan, dan alokasi alamat IP aset IT. Administrator dapat mengisi nama organisasi, lokasi, divisi, dan kontak dukungan melalui **Pengaturan**.
 
-Sistem ini dirancang dan dibangun secara mandiri oleh **Muhammad Habib Rafi** dengan arsitektur modern berbasis Next.js App Router, PostgreSQL, serta dukungan modul kecerdasan buatan (*AI Decision Support*) lokal melalui Ollama untuk evaluasi depresiasi dan rekomendasi peremajaan perangkat secara otomatis.
+ASCIT dikembangkan oleh **Muhammad Habib Rafi**. Aplikasi dapat dijalankan di infrastruktur organisasi dengan PostgreSQL dan Ollama.
+
+## Lisensi komersial
+
+Penggunaan ASCIT oleh rumah sakit dan perusahaan ditawarkan melalui lisensi komersial berbayar. Untuk membahas biaya, kebutuhan instalasi, dan ketentuan penggunaan, hubungi [Muhammad Habib Rafi](https://github.com/mhmdhabibrafi). Ketentuan hak cipta tersedia di [LICENSE](./LICENSE).
 
 ---
 
@@ -46,7 +41,7 @@ flowchart TD
     subgraph CoreServices ["Core Services & Background Engines"]
         PrismaClient["Prisma ORM (Schema & Query Engine)"]
         AIWorker["AI Decision Support Engine (Ollama Qwen3)"]
-        IPMonitor["IP Subnet Conflict & Ping Monitor"]
+        IPMonitor["IP Allocation & Conflict Monitor"]
     end
 
     subgraph DataLayer ["Data & Storage Layer"]
@@ -72,13 +67,13 @@ flowchart TD
 | Modul | Deskripsi & Keunggulan |
 | :--- | :--- |
 | 📊 **Executive Dashboard** | Statistik real-time total aset, klasifikasi status kondisi (Baik, Rusak Ringan, Rusak Berat, Layak Ganti), metrik pengeluaran servis, dan grafik distribusi per unit. |
-| 🖥️ **Manajemen Aset IT & Vendor** | Inventarisasi lengkap perangkat (PC, Laptop, Server, Switch, Printer, CCTV, UPS, Kiosk). Pemisahan data aset internal rumah sakit dan aset vendor sewa. |
+| 🖥️ **Manajemen Aset IT & Vendor** | Inventaris perangkat seperti PC, laptop, server, printer, dan perangkat jaringan. Aset internal organisasi dan aset vendor dicatat terpisah. |
 | 🏷️ **QR Code Auto-Generator** | Setiap aset otomatis memiliki kode QR untuk pencetakan label fisik. Halaman tanpa login hanya menampilkan identitas dasar aset; detail internal memerlukan login. |
 | 🔄 **Pelacakan Mutasi Terpusat** | Rekam jejak mutasi antar-unit, antar-ruangan, dan serah terima penanggung jawab aset dengan histori kronologis yang transparan. |
 | 🛠️ **Service Records & Maintenance** | Pilih aset berdasarkan ruangan atau kode, lihat riwayat preventive dari daftar aset, dan ekspor laporan cakupan Komputer PC, Printer, dan Laptop per periode. |
 | 🤖 **AI Decision Support** | Analisis beban kerja dan siklus pakai perangkat IT untuk memberikan rekomendasi otomatis: *Upgrade RAM/SSD*, *Maintenance Berkala*, atau *Prioritas Penggantian*. |
-| 🌐 **Monitoring IP & Jaringan** | Pemetaan alokasi alamat IP jaringan static/DHCP per subnet, audit duplikasi IP (*IP collision detection*), dan monitoring ketersediaan host. |
-| 🛡️ **Role-Based Access & Audit Trail** | Pembagian hak akses granular (*Super Admin*, *Admin IT*, *Staff IT*, *Kepala IT*, *Manajemen*) serta pencatatan seluruh mutasi data ke dalam log audit tak terhapus. |
+| 🌐 **Monitoring IP & Jaringan** | Pemetaan alokasi alamat IP per segmen dan deteksi duplikasi alamat IP pada aset terdaftar. |
+| 🛡️ **Hak akses dan log audit** | Hak akses per peran serta log aktivitas administratif dan operasional. |
 
 ---
 
@@ -148,7 +143,7 @@ ASCIT dilengkapi dengan script otomasi `local.mjs` yang dapat mengelola database
 
 2. **Install Dependensi**:
    ```bash
-   npm install
+   npm ci
    ```
 
 3. **Siapkan File Lingkungan (`.env`)**:

@@ -819,7 +819,7 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15">
                 <Bot className="h-4.5 w-4.5 text-emerald-100" />
               </div>
-              <span className="truncate">Executive Summary AI <span className="hidden font-medium text-emerald-100 sm:inline">— Agregat Rumah Sakit</span></span>
+              <span className="truncate">Executive Summary AI <span className="hidden font-medium text-emerald-100 sm:inline">— Agregat Organisasi</span></span>
             </CardTitle>
             <span className="ml-3 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-emerald-100">
               <Sparkles className="h-3.5 w-3.5 text-emerald-300" />

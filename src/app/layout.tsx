@@ -3,7 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/layout/app-shell";
 import { Providers } from "@/components/layout/providers";
-import { hospitalBrand, systemBrand } from "@/lib/branding";
+import { systemBrand } from "@/lib/branding";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -12,13 +12,11 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: `${systemBrand.name} - ${systemBrand.subtitle}`,
-  description: `${systemBrand.subtitle} untuk ${hospitalBrand.division} ${hospitalBrand.site}`,
+  description: "Manajemen aset IT, pemeliharaan preventif, dan rekomendasi AI lokal untuk rumah sakit dan perusahaan.",
   icons: {
-    icon: "/images/logo-kotak-awalbros.png?v=3",
-    shortcut: "/images/logo-kotak-awalbros.png?v=3",
-    apple: "/images/logo-kotak-awalbros.png?v=3"
-  },
-  manifest: "/manifest.json"
+    icon: systemBrand.icon,
+    apple: systemBrand.icon
+  }
 };
 
 export const viewport = {
@@ -32,9 +30,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="id" className={inter.variable} suppressHydrationWarning>
       <head>
-        <link rel="icon" href="/images/logo-kotak-awalbros.png?v=3" type="image/png" sizes="any" />
-        <link rel="shortcut icon" href="/images/logo-kotak-awalbros.png?v=3" type="image/png" />
-        <link rel="apple-touch-icon" href="/images/logo-kotak-awalbros.png?v=3" />
         {/* Material Symbols is loaded globally; Next font lint rules do not apply to this external icon font. */}
         {/* eslint-disable-next-line @next/next/google-font-display, @next/next/no-page-custom-font */}
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" />

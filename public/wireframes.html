@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Balsamiq Wireframe - ASCIT RS Awal Bros</title>
+  <title>Wireframe ASCIT</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Balsamiq+Sans:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
@@ -159,12 +159,6 @@
       font-size: 32px;
       font-weight: 700;
       letter-spacing: 1px;
-      margin-bottom: 4px;
-    }
-
-    .login-sub-title {
-      font-size: 22px;
-      font-weight: 700;
       margin-bottom: 4px;
     }
 
@@ -412,7 +406,6 @@
     <button class="nav-btn active" onclick="switchView('view-dashboard', this)">1. Dashboard Utama</button>
     <button class="nav-btn" onclick="switchView('view-login', this)">2. Halaman Login</button>
     <button class="nav-btn" onclick="switchView('view-asset-detail', this)">3. Detail & Cetak QR Aset</button>
-    <button class="nav-btn" onclick="switchView('view-images', this)">🖼️ Wireframe Image Showcase</button>
   </div>
 
   <!-- VIEW 1: DASHBOARD -->
@@ -421,7 +414,6 @@
       <!-- Header -->
       <div class="dash-header">
         <div class="dash-title-group">
-          <h1>RS AWAL BROS</h1>
           <h2>ASCIT - Dashboard</h2>
           <p>Asset Care Information Technology System</p>
         </div>
@@ -578,7 +570,7 @@
 
       <!-- Footer -->
       <div style="text-align: center; border-top: var(--sketch-border); padding-top: 14px; font-size: 13px;">
-        © 2026 ASCIT - RS AWAL BROS
+        © 2026 ASCIT
       </div>
     </div>
   </div>
@@ -586,8 +578,7 @@
   <!-- VIEW 2: LOGIN SCREEN -->
   <div id="view-login" class="screen-view">
     <div class="balsamiq-window login-container">
-      <h1 class="login-logo-title">RS AWAL BROS</h1>
-      <h2 class="login-sub-title">ASCIT</h2>
+      <h1 class="login-logo-title">ASCIT</h1>
       <p class="login-desc">Asset Care Information Technology System</p>
 
       <form onsubmit="event.preventDefault(); switchView('view-dashboard', document.querySelectorAll('.nav-btn')[0]);">
@@ -675,30 +666,8 @@
             <div style="font-size: 11px; font-weight: 700; margin-top: 4px;">[QR CODE MOCKUP]</div>
           </div>
           <div style="font-size: 14px; font-weight: 700;">AST-ICU-2024-0089</div>
-          <p style="font-size: 12px; color: #555; margin-bottom: 14px;">RS Awal Bros - ASCIT System</p>
+          <p style="font-size: 12px; color: #555; margin-bottom: 14px;">Label aset ASCIT</p>
           <button class="sketch-btn" style="width: 100%;">🖨️ Cetak Stiker QR</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- VIEW 4: IMAGE GALLERY SHOWCASE -->
-  <div id="view-images" class="screen-view">
-    <div class="balsamiq-window">
-      <h2 style="margin-bottom: 8px;">🖼️ Galeri Wireframe Sketsa Balsamiq</h2>
-      <p style="font-size: 14px; color: #444; margin-bottom: 20px;">
-        Perbandingan wireframe Halaman Login (referensi) dan Halaman Dashboard Utama yang baru saja digenerate:
-      </p>
-
-      <div style="display: grid; grid-template-columns: 1fr 1.6fr; gap: 20px; align-items: start;">
-        <div class="sketch-card" style="text-align: center;">
-          <h3 style="margin-bottom: 8px;">1. Halaman Login (Referensi)</h3>
-          <img src="login_balsamiq_wireframe.png" alt="Login Wireframe" style="width: 100%; border: var(--sketch-border); border-radius: 8px;">
-        </div>
-
-        <div class="sketch-card" style="text-align: center;">
-          <h3 style="margin-bottom: 8px;">2. Halaman Dashboard Utama (Hasil Buatan)</h3>
-          <img src="dashboard_balsamiq_wireframe.jpg" alt="Dashboard Wireframe" style="width: 100%; border: var(--sketch-border); border-radius: 8px;">
         </div>
       </div>
     </div>

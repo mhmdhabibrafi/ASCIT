@@ -17,7 +17,7 @@ Panduan ini mencakup instalasi **Docker Engine**, **Docker Compose**, konfiguras
 Masuk ke server produksi atau staging melalui SSH:
 
 ```bash
-ssh nama_user@IP_SERVER_RS_AWAL_BROS
+ssh nama_user@alamat-server
 ```
 
 Periksa versi sistem operasi dan arsitektur CPU:
@@ -140,24 +140,22 @@ nano .env
 Pastikan variabel-variabel kunci telah disesuaikan:
 
 ```env
-# URL Database PostgreSQL internal Docker
-DATABASE_URL="postgresql://ascit_admin:PasswordAmanASCIT2026@postgres:5432/ascit?schema=public"
-
-# Kunci rahasia sesi NextAuth (Gunakan: openssl rand -base64 32)
-NEXTAUTH_SECRET="KunciRahasiaAcakYangSangatPanjangDanAman2026"
-NEXTAUTH_URL="http://IP_SERVER:3000"
-
-# Identitas Rumah Sakit
-NEXT_PUBLIC_APP_NAME="ASCIT"
-NEXT_PUBLIC_HOSPITAL_NAME="RS Awal Bros Panam"
-NEXT_PUBLIC_HOSPITAL_SITE="RS Awal Bros Panam Pekanbaru"
+POSTGRES_USER=ascit
+POSTGRES_DB=ascit
+POSTGRES_PASSWORD=<password-database-unik>
+NEXTAUTH_SECRET=<hasil-openssl-rand-base64-32>
+NEXTAUTH_URL=https://ascit.example.com
 ```
 
 ### C. Build & Jalankan Container
 
-Jalankan seluruh service (Aplikasi ASCIT + Database PostgreSQL) di latar belakang:
+Untuk instalasi baru, buat volume database dan terapkan migrasi sebelum memulai aplikasi.
 
 ```bash
+docker volume create ascit_ascit_db
+docker compose up -d ascit-db
+docker compose build ascit-app
+docker compose run --rm --no-deps ascit-app npx prisma migrate deploy
 docker compose up -d --build
 ```
 
@@ -165,14 +163,14 @@ Pantau proses build dan inisialisasi:
 
 ```bash
 docker compose ps
-docker compose logs -f app
+docker compose logs -f ascit-app
 ```
 
 ---
 
 ## 7. Keamanan Jaringan & Firewall (UFW)
 
-Untuk lingkungan rumah sakit, amankan port server menggunakan firewall UFW:
+Atur akses jaringan sesuai konfigurasi server organisasi.
 
 ```bash
 # Izinkan akses SSH
@@ -196,25 +194,29 @@ sudo ufw status verbose
 
 ### Backup Database:
 ```bash
-docker compose exec -T postgres pg_dump -U ascit_admin ascit > /opt/ascit/backups/ascit_backup_$(date +%F_%H%M).sql
+mkdir -p /opt/ascit/backups
+docker compose exec -T ascit-db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > /opt/ascit/backups/ascit_backup_$(date +%F_%H%M).sql
 ```
 
-### Restore Database:
+### Uji pemulihan pada database staging
+
+Jalankan dari proyek Compose staging yang memakai volume PostgreSQL terpisah.
+
 ```bash
-cat /opt/ascit/backups/file_backup.sql | docker compose exec -T postgres psql -U ascit_admin -d ascit
+docker compose exec -T ascit-db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /path/to/backup.sql
 ```
 
 ---
 
 ## 9. Pemeliharaan & Pembaruan Sistem
 
-Untuk memperbarui aplikasi ke versi terbaru dari repositori Git:
+Periksa catatan rilis dan [panduan untuk database lama](./README.md#2-menjalankan-di-server-produksi-docker--ubuntu) sebelum memperbarui aplikasi. Untuk rilis yang kompatibel dengan skema database saat ini, ganti aplikasi dan worker saja.
 
 ```bash
 cd /opt/ascit
-git pull origin main
-docker compose down
-docker compose up -d --build
+git pull --ff-only origin main
+docker compose build ascit-app ascit-worker
+docker compose up -d --no-deps --no-build --wait ascit-app ascit-worker
 ```
 
 Untuk memperbarui paket engine Docker:

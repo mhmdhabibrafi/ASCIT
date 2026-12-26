@@ -21,7 +21,7 @@ export type AiProviderResult =
 
 export const PRIORITIES: AiPriorityLevel[] = ["rendah", "sedang", "tinggi", "kritis"];
 
-export const SYSTEM_MESSAGE = "Anda adalah AI Decision Support ASCIT untuk inventaris IT rumah sakit. Jawab secara formal, teknis, dan ringkas dalam JSON.";
+export const SYSTEM_MESSAGE = "Anda adalah AI Decision Support ASCIT untuk inventaris IT organisasi. Jawab secara formal, teknis, dan ringkas dalam JSON.";
 
 export let lastWorkingUrl: string | null = null;
 export function setLastWorkingUrl(url: string | null) {
@@ -199,7 +199,7 @@ ATURAN KETAT:
   "summary": "1 kalimat ringkas kondisi teknis aset.",
   "recommendation": "Tindakan teknis utama yang disarankan.",
   "reason": "Penjelasan singkat alasan teknis (maks 2 kalimat).",
-  "operationalImpact": "Dampak terhadap operasional layanan rumah sakit.",
+  "operationalImpact": "Dampak terhadap operasional layanan organisasi.",
   "replacementJustification": "Justifikasi pengadaan atau upgrade perangkat.",
   "nextYearPlan": "Saran perlakuan 1 tahun ke depan."
 }`;

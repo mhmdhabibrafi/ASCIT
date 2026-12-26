@@ -68,13 +68,13 @@ export const settingDefinitions: SettingDefinition[] = [
     defaultValue: {
       systemName: "ASCIT",
       systemSubtitle: "Asset Care Information Technology System",
-      organizationName: "RS Awal Bros",
-      siteName: "RS Awal Bros Panam",
+      organizationName: "Organisasi",
+      siteName: "Lokasi Utama",
       divisionName: "IT SUPPORT",
-      supportEmail: "it.support@awalbros.local",
+      supportEmail: "",
       supportPhone: "-",
       timezone: "Asia/Jakarta",
-      dataScopeNote: "Sistem hanya menyimpan dan memproses data aset teknologi informasi rumah sakit."
+      dataScopeNote: "Sistem menyimpan dan memproses data aset teknologi informasi organisasi."
     }
   },
   {

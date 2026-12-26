@@ -8,7 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { GoogleIcon } from "@/components/ui/google-icon";
-import { hospitalBrand, systemBrand } from "@/lib/branding";
+import { systemBrand } from "@/lib/branding";
 import { Permission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
@@ -231,9 +231,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {status !== "authenticated" ? (
         <div className="fixed inset-0 z-[9999] flex min-h-screen items-center justify-center bg-slate-50 px-4" suppressHydrationWarning>
           <div className="grid justify-items-center gap-4 text-center">
-            <div className="relative h-12 w-[240px] overflow-hidden rounded-md bg-white">
-              <Image src="/images/rs-awal-bros-logo.png" alt={hospitalBrand.name} fill className="object-contain" sizes="240px" priority />
-            </div>
+            <span className="text-2xl font-black tracking-tight text-emerald-800">{systemBrand.name}</span>
             <div className="text-sm font-bold text-slate-600">Memeriksa sesi ASCIT...</div>
           </div>
         </div>
@@ -406,34 +404,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <GoogleIcon name="close" />
             </button>
-            <Link href="/dashboard" className={cn(
+            <Link href="/dashboard" aria-label={`${systemBrand.name} - Dashboard`} className={cn(
               "flex flex-col items-center gap-3 min-w-0 text-center",
               collapsed ? "lg:justify-center lg:w-full" : "w-full"
             )}>
               {collapsed ? (
-                <div className="relative flex h-11 w-11 items-center justify-center rounded-xl bg-white p-1.5 shadow-sm ring-1 ring-emerald-900/10">
-                  <Image
-                    src="/images/logo-kotak-awalbros.png"
-                    alt={`Logo ${hospitalBrand.name}`}
-                    width={34}
-                    height={34}
-                    className="h-full w-full object-contain"
-                    priority
-                  />
-                </div>
+                <Image src={systemBrand.icon} alt="" width={40} height={40} className="rounded-xl" />
               ) : (
                 <div className="flex w-full flex-col items-center">
-                  <Image
-                    src="/images/rs-awal-bros-logo.png"
-                    alt={`Logo ${hospitalBrand.name}`}
-                    width={435}
-                    height={50}
-                    quality={100}
-                    sizes="218px"
-                    className="h-auto w-[218px] object-contain [image-rendering:-webkit-optimize-contrast]"
-                    priority
-                  />
-                  <div className="my-3 h-px w-40 bg-gradient-to-r from-transparent via-white/35 to-transparent" aria-hidden="true" />
                   <span className="text-2xl font-black uppercase leading-none tracking-[0.18em] text-white">
                     {systemBrand.name}
                   </span>
@@ -597,7 +575,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <span className="hidden sm:inline text-slate-300">|</span>
             <div className="text-[11px] text-slate-500">
-              <span className="font-semibold text-emerald-700">{hospitalBrand.site}</span>
+              <span className="font-semibold text-emerald-700">{systemBrand.name}</span>
             </div>
           </div>
           <div className="md:text-right font-medium text-slate-400 flex items-center justify-center md:justify-end gap-2.5 text-[11px]">
