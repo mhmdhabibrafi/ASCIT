@@ -1,5 +1,6 @@
 "use client";
 
+import { Info } from "lucide-react";
 import { signOut, useSession } from "next-auth/react";
 import Image from "next/image";
 import Link from "next/link";
@@ -115,6 +116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const notifRef = useRef<HTMLDivElement>(null);
+  const signingOutInvalidSession = useRef(false);
 
   useEffect(() => {
     const saved = localStorage.getItem("ascit_sidebar_collapsed");
@@ -173,8 +175,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const refreshNotifications = useCallback(() => {
     if (status !== "authenticated" || isLogin) return;
     fetch("/api/notifications?limit=5&status=unread", { cache: "no-store" })
-      .then((response) => response.json())
+      .then((response) => {
+        if (response.status === 401) {
+          if (!signingOutInvalidSession.current) {
+            signingOutInvalidSession.current = true;
+            void signOut({ redirect: false }).then(() => { window.location.href = "/login"; });
+          }
+          return null;
+        }
+        return response.ok ? response.json() : null;
+      })
       .then((data) => {
+        if (!data) return;
         setNotifications(data?.data || []);
         setUnreadCount(data?.meta?.unreadCount || 0);
       })
@@ -278,11 +290,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-2">
             {/* Notifications Icon with Dropdown */}
-            <div className="relative" ref={notifRef}>
+            <div className="sm:relative" ref={notifRef}>
               <button
                 type="button"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100/80 hover:text-emerald-600 transition-all duration-200 relative group"
                 title="Notifikasi"
+                aria-expanded={showNotifications}
                 onClick={() => setShowNotifications(!showNotifications)}
               >
                 <GoogleIcon name="notifications" className="h-[20px] w-[20px] group-hover:scale-110 transition-transform" />
@@ -295,7 +308,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
               
               {showNotifications && (
-                <div className="absolute right-0 mt-3 w-80 bg-white rounded-2xl shadow-[0_10px_40px_-10px_rgba(0,0,0,0.2)] ring-1 ring-slate-200 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="absolute inset-x-3 top-full z-50 mt-2 overflow-hidden rounded-2xl bg-white shadow-[0_10px_40px_-10px_rgba(0,0,0,0.2)] ring-1 ring-slate-200 animate-in fade-in slide-in-from-top-2 duration-200 sm:left-auto sm:right-0 sm:mt-3 sm:w-80">
                   <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-white">
                     <span className="font-bold text-[14px] text-slate-800 tracking-wide">Notifikasi Sistem</span>
                     <span className="text-[11px] font-bold bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-md">{unreadCount} Baru</span>
@@ -308,12 +321,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           key={notif.id || idx} 
                           href="/notifications"
                           onClick={() => { void markNotificationRead(notif.id); setShowNotifications(false); }}
-                          className="p-3.5 flex gap-3.5 items-start hover:bg-slate-50 transition-colors cursor-pointer border-b border-slate-50 last:border-0"
+                          className="p-3.5 flex gap-3.5 items-center hover:bg-slate-50 transition-colors cursor-pointer border-b border-slate-50 last:border-0"
                         >
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
-                            <GoogleIcon name="info" className="h-[18px] w-[18px]" />
+                          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500">
+                            <Info aria-hidden="true" className="h-[18px] w-[18px]" />
                           </div>
-                          <div className="flex flex-col gap-1 pt-0.5 w-full">
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
                             <span className="text-[13px] font-bold text-slate-800 leading-none">{notif.module || "Sistem"}</span>
                             <span className="text-[12px] text-slate-500 leading-snug line-clamp-2">{notif.description}</span>
                             <span className="text-[11px] font-medium text-slate-400 mt-1">
@@ -596,7 +609,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               GitHub Issues
             </a>
-            <span><b>{systemBrand.name}</b> v1.1.0</span>
+            <span><b>{systemBrand.name}</b> v{systemBrand.version}</span>
           </div>
         </footer>
       </main>

@@ -44,9 +44,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyPanel, PageHeader, PageStack } from "@/components/ui/page";
 import { Field, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { ExportPreviewModal } from "@/components/ui/export-preview";
 import { MetricCard } from "@/components/ui/metric-card";
 import { hospitalBrand, systemBrand } from "@/lib/branding";
-import { cn, formatDateTime, humanizeEnum, humanizeSystemText } from "@/lib/utils";
+import { cn, formatDateTime, humanizeEnum, humanizeSystemText, toCsv } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { AiDecisionClient } from "@/components/dashboard/ai-decision-client";
 
@@ -173,8 +174,7 @@ const statusColors: Record<string, string> = {
 // Helper functions
 // ==========================================
 
-function downloadCsv(rows: RecommendationRow[]) {
-  const columns = [
+const recommendationExportColumns: [string, string][] = [
     ["kode", "Kode Aset"],
     ["aset", "Aset"],
     ["unit", "Unit"],
@@ -184,8 +184,10 @@ function downloadCsv(rows: RecommendationRow[]) {
     ["rekomendasi", "Rekomendasi"],
     ["alasan", "Alasan"],
     ["waktu", "Waktu"]
-  ];
-  const normalized = rows.map((row) => ({
+];
+
+function recommendationExportRows(rows: RecommendationRow[]) {
+  return rows.map((row) => ({
     kode: row.asset.assetCode,
     aset: row.asset.assetName,
     unit: row.asset.unit?.name || "-",
@@ -196,11 +198,12 @@ function downloadCsv(rows: RecommendationRow[]) {
     alasan: humanizeSystemText(row.reason),
     waktu: formatDateTime(row.createdAt)
   }));
-  const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-  const csv = [
-    columns.map(([, label]) => escape(label)).join(","),
-    ...normalized.map((item) => columns.map(([key]) => escape(item[key as keyof typeof item])).join(","))
-  ].join("\n");
+}
+
+function downloadCsv(rows: RecommendationRow[]) {
+  const columns = recommendationExportColumns;
+  const normalized = recommendationExportRows(rows);
+  const csv = toCsv(normalized, columns);
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -312,10 +315,11 @@ function buildPrintDocument(rows: RecommendationRow[], stats: { total: number; c
 // Main Component
 // ==========================================
 
-export function ReplacementRecommendationsClient({ embedded = false }: { embedded?: boolean }) {
+export function ReplacementRecommendationsClient({ embedded = false, initialTab = "daftar" }: { embedded?: boolean; initialTab?: "daftar" | "analisis" }) {
   const toast = useToast();
-  const [activeTab, setActiveTab] = useState<"daftar" | "analisis">("daftar");
+  const [activeTab, setActiveTab] = useState<"daftar" | "analisis">(initialTab);
   const [showGuide, setShowGuide] = useState(false);
+  const [showExportPreview, setShowExportPreview] = useState(false);
 
   // Recommendations page states
   const [rows, setRows] = useState<RecommendationRow[]>([]);
@@ -509,7 +513,7 @@ export function ReplacementRecommendationsClient({ embedded = false }: { embedde
         <HelpCircle className="h-4 w-4 text-emerald-700" />
         Panduan Skor
       </Button>
-      <Button type="button" variant="outline" onClick={() => downloadCsv(rows)} disabled={!rows.length}>
+      <Button type="button" variant="outline" onClick={() => setShowExportPreview(true)} disabled={!rows.length}>
         <Download className="h-4 w-4" />
         CSV
       </Button>
@@ -537,27 +541,29 @@ export function ReplacementRecommendationsClient({ embedded = false }: { embedde
         )
       )}
 
-      <div className="flex border-b border-slate-200">
+      <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
         <button
           type="button"
+          aria-pressed={activeTab === "daftar"}
           onClick={() => setActiveTab("daftar")}
           className={cn(
-            "border-b-2 px-6 py-2.5 text-sm font-semibold transition-colors duration-200",
+            "rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors duration-200",
             activeTab === "daftar"
-              ? "border-emerald-600 text-emerald-600"
-              : "border-transparent text-slate-500 hover:text-slate-700"
+              ? "bg-emerald-100 text-emerald-800"
+              : "text-slate-600 hover:bg-slate-100"
           )}
         >
           Daftar Rekomendasi
         </button>
         <button
           type="button"
+          aria-pressed={activeTab === "analisis"}
           onClick={() => setActiveTab("analisis")}
           className={cn(
-            "border-b-2 px-6 py-2.5 text-sm font-semibold transition-colors duration-200",
+            "rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors duration-200",
             activeTab === "analisis"
-              ? "border-emerald-600 text-emerald-600"
-              : "border-transparent text-slate-500 hover:text-slate-700"
+              ? "bg-emerald-100 text-emerald-800"
+              : "text-slate-600 hover:bg-slate-100"
           )}
         >
           Dashboard Analisis AI
@@ -597,6 +603,16 @@ export function ReplacementRecommendationsClient({ embedded = false }: { embedde
       ) : (
         <AiDecisionClient hideHeader />
       )}
+
+      {showExportPreview ? (
+        <ExportPreviewModal
+          title="Rekomendasi Penggantian CSV"
+          rows={recommendationExportRows(rows)}
+          columns={recommendationExportColumns}
+          onClose={() => setShowExportPreview(false)}
+          onDownload={() => { setShowExportPreview(false); downloadCsv(rows); }}
+        />
+      ) : null}
 
       {showGuide ? (
         <Modal title="Panduan Kriteria Skoring Aset" onClose={() => setShowGuide(false)}>

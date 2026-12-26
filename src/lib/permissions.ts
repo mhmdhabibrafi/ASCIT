@@ -97,3 +97,8 @@ export function normalizePermissions(value: unknown, roleName?: string): Permiss
   return [...new Set([...normalized, ...inferred])];
 }
 
+export function canManageUserRole(actorPermissions: string[], rolePermissions: unknown, roleName: string) {
+  if (actorPermissions.includes(Permission.SYSTEM_ADMIN)) return true;
+  const allowed = new Set(actorPermissions);
+  return normalizePermissions(rolePermissions, roleName).every((permission) => allowed.has(permission));
+}

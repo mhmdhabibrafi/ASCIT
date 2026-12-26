@@ -48,9 +48,14 @@ export async function generateExecutiveSummary(runId: string): Promise<string | 
     const unitCriticalCount: Record<string, number> = {};
     const categoryRiskCount: Record<string, number> = {};
     let totalScore = 0;
+    let incomplete = 0;
 
     for (const rec of run.recommendations) {
-      countStatus[rec.scoreStatus] = (countStatus[rec.scoreStatus] || 0) + 1;
+      const missingData = rec.details.some((detail) => detail.factor === "Kelengkapan data");
+      if (missingData) incomplete++;
+      if (!missingData || rec.scoreStatus !== "AMAN") {
+        countStatus[rec.scoreStatus] = (countStatus[rec.scoreStatus] || 0) + 1;
+      }
       totalScore += rec.score;
 
       const unitName = rec.asset.unit?.name || "Tanpa Unit";
@@ -62,6 +67,7 @@ export async function generateExecutiveSummary(runId: string): Promise<string | 
       }
 
       for (const d of rec.details) {
+        if (d.scoreImpact <= 0) continue;
         factorCount[d.factor] = (factorCount[d.factor] || 0) + 1;
       }
     }
@@ -96,8 +102,8 @@ RINGKASAN DATA AGREGAT ANALISIS ASET (${run.runCode} - Tahun ${run.year}):
 
     const summaryNarrative = `### Ringkasan Eksekutif Analisis Aset IT (${run.year})
 
-1. **Temuan Utama**: Evaluasi ${totalAssets} aset IT menunjukkan rata-rata skor risiko **${avgScore}/100**. Terdapat **${countStatus.PRIORITAS_PENGGANTIAN} unit** yang memerlukan penggantian mendesak dan **${countStatus.DIREKOMENDASIKAN_UPGRADE} unit** yang membutuhkan upgrade spesifikasi hardware.
-2. **Risiko Operasional**: Risiko utama terkonsentrasi pada faktor **${topFactors || "perangkat tua & garansi habis"}**, terutama di unit kerja **${topCriticalUnits || "layanan utama"}**.
+1. **Temuan Utama**: Evaluasi ${totalAssets} aset IT menunjukkan rata-rata skor risiko **${avgScore}/100**. Terdapat **${countStatus.PRIORITAS_PENGGANTIAN} unit** dalam prioritas penggantian dan **${countStatus.DIREKOMENDASIKAN_UPGRADE} unit** dengan rekomendasi upgrade. ${incomplete ? `Data ${incomplete} aset perlu dilengkapi sebelum mengambil keputusan akhir.` : ""}
+2. **Risiko Operasional**: Faktor dengan kontribusi terbesar: **${topFactors || "belum teridentifikasi dari data yang tersedia"}**. Unit dengan risiko tinggi: **${topCriticalUnits || "belum teridentifikasi"}**.
 3. **Prioritas Pengadaan & Anggaran**: Alokasikan anggaran prioritas tahun ${run.year} untuk mengganti ${countStatus.PRIORITAS_PENGGANTIAN} unit aset kritis guna menjaga kontinuitas operasional layanan.
 4. **Rencana Tindak Lanjut**: Lakukan pemeliharaan berkala untuk ${countStatus.PERLU_DIPANTAU} unit aset yang dipantau serta penjadwalan upgrade komponen bertahap.`;
 

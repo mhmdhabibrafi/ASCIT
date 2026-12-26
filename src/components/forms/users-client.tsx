@@ -14,6 +14,7 @@ import { Table, TableWrap, Td, Th } from "@/components/ui/table";
 import { MetricSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { humanizeRole } from "@/lib/utils";
+import { canManageUserRole } from "@/lib/permissions";
 import { RoleAccessSection } from "@/components/forms/role-access-section";
 
 type UserRow = {
@@ -172,6 +173,7 @@ export function UsersClient() {
   const canUpdateUser = permissions.includes("user:update");
   const canDeleteUser = permissions.includes("user:delete");
   const canManageRoles = permissions.includes("system:admin");
+  const manageableRoles = roles.filter((role) => canManageUserRole(permissions, role.permissions, role.name));
 
   return (
     <PageStack>
@@ -222,7 +224,7 @@ export function UsersClient() {
               <UsersTable
                 users={users.slice(0, visibleCount)}
                 onEdit={openEdit}
-                canEdit={canUpdateUser}
+                canEdit={(user) => canUpdateUser && manageableRoles.some((role) => role.id === user.roleId)}
               />
               {visibleCount < users.length ? (
                 <div className="mt-4 flex justify-center">
@@ -295,7 +297,7 @@ export function UsersClient() {
                   disabled={editing?.id === session?.user?.id}
                 >
                   <option value="">Pilih role</option>
-                  {roles.map((role) => (
+                  {manageableRoles.map((role) => (
                     <option key={role.id} value={role.id}>
                       {humanizeRole(role.name)}
                     </option>
@@ -381,7 +383,7 @@ function UsersTable({
 }: {
   users: UserRow[];
   onEdit: (user: UserRow) => void;
-  canEdit: boolean;
+  canEdit: (user: UserRow) => boolean;
 }) {
   return (
     <TableWrap>
@@ -416,7 +418,7 @@ function UsersTable({
               </Td>
               <Td>
                 <div className="flex justify-center">
-                  <Button type="button" variant="outline" className="h-9 w-9 p-0" onClick={() => onEdit(user)} disabled={!canEdit} title={`Edit ${user.name}`} aria-label={`Edit ${user.name}`}>
+                  <Button type="button" variant="outline" className="h-9 w-9 p-0" onClick={() => onEdit(user)} disabled={!canEdit(user)} title={`Edit ${user.name}`} aria-label={`Edit ${user.name}`}>
                     <Pencil className="h-4 w-4" />
                   </Button>
                 </div>

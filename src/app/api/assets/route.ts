@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import QRCode from "qrcode";
+import { randomBytes } from "node:crypto";
 import { requestOrigin } from "@/lib/request-origin";
 import { z } from "zod";
 import { forbidden, hasSessionPermission, requireSession, requestIp, validateRoomInUnit } from "@/lib/api";
@@ -110,6 +111,8 @@ export async function GET(request: NextRequest) {
   const conditionStatus = searchParams.get("conditionStatus") || undefined;
   const lifecycleStatus = searchParams.get("lifecycleStatus") || undefined;
   const assetTypeParam = searchParams.get("assetType");
+  const includePreventive = searchParams.get("includePreventive") === "1" &&
+    hasSessionPermission(session, Permission.MAINTENANCE_READ);
   const hasIp = searchParams.get("hasIp") === "true";
   const requestedPage = Math.max(1, Number(searchParams.get("page") || 1));
   const requestedLimit = Number(searchParams.get("limit") || 0);
@@ -170,7 +173,17 @@ export async function GET(request: NextRequest) {
     const [assets, total] = await Promise.all([
       prisma.asset.findMany({
       where,
-      select: assetListSelect,
+      select: {
+        ...assetListSelect,
+        ...(includePreventive ? {
+          serviceRecords: {
+            where: { type: "PREVENTIVE" },
+            orderBy: { createdAt: "desc" as const },
+            take: 1,
+            select: { status: true, scheduledDate: true, completedDate: true }
+          }
+        } : {})
+      },
       orderBy: { assetCode: "asc" },
       ...(pageLimit ? { skip: (requestedPage - 1) * pageLimit, take: pageLimit } : {})
     }),
@@ -258,7 +271,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const qrToken = `ASCIT-${assetCode}`;
+  const qrToken = `ASCIT-${randomBytes(18).toString("base64url")}`;
   const qrCodeUrl = await QRCode.toDataURL(`${requestOrigin(request)}/public/assets/${encodeURIComponent(qrToken)}`, { width: 600, margin: 1, errorCorrectionLevel: "H" });
 
   try {

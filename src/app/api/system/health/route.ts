@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { forbidden, hasSessionPermission, requireSession } from "@/lib/api";
 import { Permission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { getAiSettings } from "@/lib/ai/common";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +18,8 @@ type OllamaRuntime = {
   loadedModels: Array<{ name: string; sizeBytes: number; sizeVramBytes: number; expiresAt?: string }>;
 };
 
-async function readOllamaRuntime(): Promise<OllamaRuntime> {
-  const baseUrl = (process.env.OLLAMA_BASE_URL || "http://ollama:11434/api").replace(/\/$/, "");
+async function readOllamaRuntime(url: string): Promise<OllamaRuntime> {
+  const baseUrl = url.replace(/\/$/, "");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2500);
   const startedAt = performance.now();
@@ -51,6 +52,11 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    if (request.nextUrl.searchParams.get("runtime") === "1") {
+      const settings = await getAiSettings();
+      const runtime = await readOllamaRuntime(process.env.OLLAMA_BASE_URL || settings.baseUrl || "http://ollama:11434/api");
+      return NextResponse.json({ aiMetrics: { runtime, model: process.env.OLLAMA_MODEL || settings.defaultModel || "qwen3:1.7b" } });
+    }
     const summaryOnly = request.nextUrl.searchParams.get("summary") === "1";
     const [databaseInfo] = await prisma.$queryRaw<DatabaseInfo[]>`
       SELECT
@@ -71,7 +77,10 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const [assets, users, units, auditLogs, pendingJobs, processingJobs, completedJobs, failedJobs, oldestPending, latestRun, cacheStats, ollamaRuntime, completedInferenceDurations] = await Promise.all([
+    const aiSettings = await getAiSettings();
+    const aiBaseUrl = process.env.OLLAMA_BASE_URL || aiSettings.baseUrl || "http://ollama:11434/api";
+    const recentCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [assets, users, units, auditLogs, pendingJobs, processingJobs, completedJobs, failedJobs, oldestPending, latestRun, cacheStats, ollamaRuntime, completedInferenceDurations, recentJobs] = await Promise.all([
       prisma.asset.count({ where: { deletedAt: null } }),
       prisma.user.count(),
       prisma.unit.count(),
@@ -90,12 +99,20 @@ export async function GET(request: NextRequest) {
         select: { status: true, provider: true, model: true, cacheHitCount: true, cacheMissCount: true, createdAt: true }
       }),
       prisma.aiAnalysisCache.count(),
-      readOllamaRuntime(),
+      readOllamaRuntime(aiBaseUrl),
       prisma.aiAnalysisJob.findMany({
         where: { status: "COMPLETED", inferenceDurationMs: { not: null } },
         select: { inferenceDurationMs: true },
         orderBy: { completedAt: "desc" },
         take: 100
+      }),
+      prisma.aiAnalysisJob.groupBy({
+        by: ["status"],
+        where: {
+          status: { in: ["COMPLETED", "FAILED"] },
+          OR: [{ completedAt: { gte: recentCutoff } }, { completedAt: null, updatedAt: { gte: recentCutoff } }]
+        },
+        _count: true
       })
     ]);
 
@@ -106,13 +123,10 @@ export async function GET(request: NextRequest) {
         )
       : 0;
 
-    let aiHealthStatus: "HEALTHY" | "DEGRADED" | "UNHEALTHY" = "HEALTHY";
-    if (failedJobs > completedJobs && failedJobs > 5) {
-      aiHealthStatus = "UNHEALTHY";
-    } else if (failedJobs > 0 || processingJobs > 10) {
-      aiHealthStatus = "DEGRADED";
-    }
-    if (!ollamaRuntime.reachable) aiHealthStatus = "UNHEALTHY";
+    const failedLast24Hours = recentJobs.find(({ status }) => status === "FAILED")?._count || 0;
+    const completedLast24Hours = recentJobs.find(({ status }) => status === "COMPLETED")?._count || 0;
+    const aiHealthStatus = !ollamaRuntime.reachable ? "UNHEALTHY"
+      : failedLast24Hours > 0 || processingJobs > 10 ? "DEGRADED" : "HEALTHY";
 
     return NextResponse.json({
       status: "ok",
@@ -130,8 +144,8 @@ export async function GET(request: NextRequest) {
       },
       aiMetrics: {
         healthStatus: aiHealthStatus,
-        provider: latestRun?.provider || process.env.OLLAMA_BASE_URL || "Ollama",
-        model: latestRun?.model || process.env.OLLAMA_MODEL || "qwen3:1.7b",
+        provider: "Ollama",
+        model: process.env.OLLAMA_MODEL || aiSettings.defaultModel || "qwen3:1.7b",
         latestRunStatus: latestRun?.status || null,
         runtime: ollamaRuntime,
         queue: {
@@ -139,6 +153,8 @@ export async function GET(request: NextRequest) {
           processing: processingJobs,
           completed: completedJobs,
           failed: failedJobs,
+          completedLast24Hours,
+          failedLast24Hours,
           oldestPendingCreatedAt: oldestPending?.createdAt || null
         },
         inference: {

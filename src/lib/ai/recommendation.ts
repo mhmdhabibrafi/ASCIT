@@ -148,11 +148,10 @@ export async function runAiAssetAnalysis(options: RunOptions = {}) {
                 ? "Menunggu antrean AI..."
                 : null,
               details: {
-                create: score.details.map((detail) => ({
-                  factor: detail.factor,
-                  scoreImpact: detail.scoreImpact,
-                  message: detail.message
-                }))
+                create: [
+                  ...score.details,
+                  ...score.dataQualityWarnings.map((message) => ({ factor: "Kelengkapan data", scoreImpact: 0, message }))
+                ]
               }
             }
           })

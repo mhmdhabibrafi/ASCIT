@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireSession } from "@/lib/api";
+import { hasSessionPermission, requireSession } from "@/lib/api";
+import { Permission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -13,11 +14,11 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(50, Math.max(5, Number(request.nextUrl.searchParams.get("limit")) || 20));
     const status = request.nextUrl.searchParams.get("status") || "all";
     const userId = session.user.id;
-    const where = status === "unread"
-      ? { notificationReads: { none: { userId } } }
-      : status === "read"
-        ? { notificationReads: { some: { userId } } }
-        : {};
+    const visible = hasSessionPermission(session, Permission.AUDIT_LOG_READ) ? {} : { userId };
+    const unread = { ...visible, notificationReads: { none: { userId } } };
+    const where = status === "unread" ? unread
+      : status === "read" ? { ...visible, notificationReads: { some: { userId } } }
+        : visible;
 
   const [rows, total, unreadCount] = await Promise.all([
     prisma.auditLog.findMany({
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
       take: limit
     }),
     prisma.auditLog.count({ where }),
-    prisma.auditLog.count({ where: { notificationReads: { none: { userId } } } })
+    prisma.auditLog.count({ where: unread })
   ]);
 
     return NextResponse.json({
@@ -59,10 +60,11 @@ export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const userId = session.user.id;
+    const visible = hasSessionPermission(session, Permission.AUDIT_LOG_READ) ? {} : { userId };
 
   if (body.all === true) {
     const unread = await prisma.auditLog.findMany({
-      where: { notificationReads: { none: { userId } } },
+      where: { ...visible, notificationReads: { none: { userId } } },
       select: { id: true }
     });
     if (unread.length) {
@@ -76,7 +78,7 @@ export async function PATCH(request: NextRequest) {
 
   const auditLogId = String(body.id || "");
   if (!auditLogId) return NextResponse.json({ error: "ID notifikasi wajib diisi." }, { status: 400 });
-  const exists = await prisma.auditLog.findUnique({ where: { id: auditLogId }, select: { id: true } });
+  const exists = await prisma.auditLog.findFirst({ where: { id: auditLogId, ...visible }, select: { id: true } });
   if (!exists) return NextResponse.json({ error: "Notifikasi tidak ditemukan." }, { status: 404 });
 
   if (body.read === false) {

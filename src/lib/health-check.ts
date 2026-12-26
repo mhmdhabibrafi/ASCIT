@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { cache } from "@/lib/cache";
+import { systemBrand } from "@/lib/branding";
 
 export interface HealthCheckResponse {
   status: "healthy" | "degraded" | "unhealthy";
@@ -118,7 +119,7 @@ class HealthCheckService {
       status,
       timestamp: new Date().toISOString(),
       uptime: Date.now() - this.startTime,
-      version: "1.1.0",
+      version: systemBrand.version,
       checks,
       metrics: {
         cacheStats: cache.getStats(),

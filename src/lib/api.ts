@@ -12,9 +12,9 @@ export async function requireSession() {
   // ponytail: ensure user still exists in DB (handles orphaned sessions after db reset)
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, isActive: true, role: { select: { name: true, permissions: true } } }
+    select: { id: true, isActive: true, updatedAt: true, role: { select: { name: true, permissions: true } } }
   });
-  if (!user?.isActive) {
+  if (!user?.isActive || user.updatedAt.getTime() > session.user.loginAt) {
     return { session: null, response: NextResponse.json({ error: "Sesi tidak valid, harap login kembali." }, { status: 401 }) };
   }
   // Always authorize against current database state, not a potentially stale JWT role.

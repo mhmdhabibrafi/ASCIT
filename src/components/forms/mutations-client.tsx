@@ -2,6 +2,7 @@
 
 import { Check, Clock3, MapPin, Plus, RefreshCw, X, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useSession } from "next-auth/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,8 +22,7 @@ const emptyForm = {
   newResponsibleUserId: "",
   mutationDate: new Date().toISOString().slice(0, 10),
   reason: "",
-  notes: "",
-  lifecycleStatus: "DIPINDAHKAN"
+  notes: ""
 };
 
 function mutationSearchText(row: any) {
@@ -44,6 +44,9 @@ function mutationSearchText(row: any) {
 }
 
 export function MutationsClient() {
+  const { data: session } = useSession();
+  const canApprove = session?.user?.permissions?.includes("mutation:approve") || false;
+  const canCreate = session?.user?.permissions?.includes("mutation:create") || false;
   const toast = useToast();
   const [rows, setRows] = useState<any[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
@@ -55,7 +58,7 @@ export function MutationsClient() {
   const [visibleCount, setVisibleCount] = useState(10);
   const [saving, setSaving] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  const [editingAssetId, setEditingAssetId] = useState("");
+  const [editingMutationId, setEditingMutationId] = useState("");
   const [viewMode, setViewMode] = useState<"active" | "history">("active");
 
   async function load() {
@@ -110,15 +113,13 @@ export function MutationsClient() {
     setSaving(true);
     
     if (isEditing) {
-        const response = await fetch(`/api/assets/${editingAssetId}`, {
-            method: "PUT",
+        const response = await fetch("/api/mutations", {
+            method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                unitId: form.toUnitId,
-                roomId: form.toRoomId,
-                responsibleUserId: form.newResponsibleUserId,
-                lifecycleStatus: form.lifecycleStatus,
-                notes: form.notes
+                id: editingMutationId,
+                action: "edit",
+                ...form
             })
         });
         const json = await response.json();
@@ -127,7 +128,7 @@ export function MutationsClient() {
             toast.push(json.error || "Gagal mengupdate aset.", "error");
             return;
         }
-        toast.push("Data aset berhasil diupdate.", "success");
+        toast.push("Mutasi berhasil diperbarui.", "success");
     } else {
         const response = await fetch("/api/mutations", {
             method: "POST",
@@ -154,7 +155,7 @@ export function MutationsClient() {
     return rows
       .filter((row) => {
           if (viewMode === "active") {
-              return row.asset?.lifecycleStatus === "DIPINDAHKAN";
+              return row.approvalStatus === "MENUNGGU" || ((row.approvalStatus === "DISETUJUI" || row.id.startsWith("synthetic-")) && row.asset?.lifecycleStatus === "DIPINDAHKAN");
           }
           return true;
       })
@@ -173,14 +174,14 @@ export function MutationsClient() {
         title="Mutasi Aset"
         description="Catat dan pantau perpindahan lokasi aset, unit, atau perubahan penanggung jawab dengan mudah."
         actions={
-          <Button type="button" onClick={() => {
+          canCreate ? <Button type="button" onClick={() => {
               setIsEditing(false);
               setForm(emptyForm);
               setShowForm(true);
           }}>
             <Plus className="h-4 w-4" />
             Catat Mutasi
-          </Button>
+          </Button> : null
         }
       />
 
@@ -242,20 +243,10 @@ export function MutationsClient() {
               </Field>
             </div>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {isEditing ? (
-                 <Field label="Status Aset">
-                   <Select value={form.lifecycleStatus} onChange={(event) => setForm((prev) => ({ ...prev, lifecycleStatus: event.target.value }))}>
-                     <option value="DIPINDAHKAN">DIPINDAHKAN</option>
-                     <option value="AKTIF">AKTIF</option>
-                     <option value="RUSAK">RUSAK</option>
-                     <option value="DIPERBAIKI">DIPERBAIKI</option>
-                   </Select>
-                 </Field>
-              ) : null}
               <Field label={isEditing ? "Alasan / Keterangan Mutasi" : "Alasan mutasi"}>
-                <Textarea value={form.reason} onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))} required={!isEditing} />
+                <Textarea value={form.reason} onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))} required />
               </Field>
-              <Field label="Catatan Aset (Notes)">
+              <Field label="Catatan Mutasi">
                 <Textarea value={form.notes} onChange={(event) => setForm((prev) => ({ ...prev, notes: event.target.value }))} />
               </Field>
             </div>
@@ -283,7 +274,7 @@ export function MutationsClient() {
             </div>
             <div className="flex items-center gap-2">
               <Select value={viewMode} onChange={(e) => setViewMode(e.target.value as any)} className="w-auto font-medium">
-                <option value="active">Sedang Dipindahkan</option>
+                <option value="active">Perlu Tindakan</option>
                 <option value="history">Riwayat Lengkap</option>
               </Select>
               <Badge tone="info">{filteredRows.length} tampil</Badge>
@@ -309,29 +300,19 @@ export function MutationsClient() {
                   <MutationItem 
                     key={row.id} 
                     row={row} 
-                    onComplete={async (assetId) => {
-                      if (!confirm("Tandai mutasi aset ini selesai? Aset akan kembali berstatus AKTIF dan hilang dari daftar ini.")) return;
-                      await fetch(`/api/assets/${assetId}`, {
-                        method: "PUT",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ lifecycleStatus: "AKTIF" })
-                      });
-                      toast.push("Mutasi diselesaikan.", "success");
-                      load();
-                    }}
-                    onDelete={async (assetId) => {
-                      if (!confirm("Hapus / Batalkan mutasi ini? Aset akan kembali berstatus AKTIF.")) return;
-                      await fetch(`/api/assets/${assetId}`, {
-                        method: "PUT",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ lifecycleStatus: "AKTIF" })
-                      });
-                      toast.push("Mutasi dibatalkan.", "success");
-                      load();
+                    canApprove={canApprove}
+                    canCreate={canCreate}
+                    onAction={async (action) => {
+                      if (!confirm(`Yakin ingin ${action === "approve" ? "menyetujui" : action === "reject" ? "menolak" : action === "cancel" ? "membatalkan" : "menyelesaikan"} mutasi ini?`)) return;
+                      const response = await fetch("/api/mutations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, action }) });
+                      const json = await response.json();
+                      if (!response.ok) { toast.push(json.error || "Aksi mutasi gagal.", "error"); return; }
+                      toast.push("Mutasi berhasil diperbarui.", "success");
+                      await load();
                     }}
                     onEdit={(row) => {
                         setIsEditing(true);
-                        setEditingAssetId(row.assetId);
+                        setEditingMutationId(row.id);
                         setForm({
                             assetId: row.assetId,
                             toUnitId: row.toUnit?.id || row.asset?.unitId || "",
@@ -339,8 +320,7 @@ export function MutationsClient() {
                             newResponsibleUserId: row.newResponsibleUser?.id || row.asset?.responsibleUserId || "",
                             mutationDate: row.mutationDate ? new Date(row.mutationDate).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
                             reason: row.reason || "",
-                            notes: row.notes || row.asset?.notes || "",
-                            lifecycleStatus: row.asset?.lifecycleStatus || "DIPINDAHKAN"
+                            notes: row.notes || ""
                         });
                         setShowForm(true);
                     }}
@@ -367,29 +347,30 @@ export function MutationsClient() {
   );
 }
 
-function MutationItem({ row, onComplete, onDelete, onEdit }: { row: any, onComplete: (assetId: string) => void, onDelete: (assetId: string) => void, onEdit: (row: any) => void }) {
+function MutationItem({ row, canApprove, canCreate, onAction, onEdit }: { row: any, canApprove: boolean, canCreate: boolean, onAction: (action: "approve" | "reject" | "cancel" | "complete") => void, onEdit: (row: any) => void }) {
   return (
     <article className="grid max-w-full gap-3 overflow-hidden rounded-md border bg-white p-4 shadow-panel transition-all hover:border-emerald-200">
       <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{formatDate(row.mutationDate)}</span>
-            <Badge tone="warning">PROSES PINDAH</Badge>
+            <Badge tone="warning">{row.approvalStatus === "MENUNGGU" ? "MENUNGGU PERSETUJUAN" : row.approvalStatus || "RIWAYAT"}</Badge>
           </div>
           <h3 className="mt-2 break-words text-sm font-semibold leading-snug text-slate-950">{row.asset?.assetCode || "-"} / {row.asset?.assetName || "-"}</h3>
           <p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">{row.reason || "Alasan belum diisi."}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
-           <Button type="button" variant="outline" className="h-9 px-3 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200" onClick={() => onComplete(row.assetId)}>
-             <Check className="h-4 w-4 mr-2" />
-             Selesaikan
-           </Button>
-           <Button type="button" variant="outline" className="h-9 w-9 p-0" onClick={() => onEdit(row)} aria-label="Edit">
+           {row.approvalStatus === "MENUNGGU" && canApprove ? <>
+             <Button type="button" variant="outline" className="h-9 px-3" onClick={() => onAction("approve")}><Check className="h-4 w-4 mr-2" />Setujui</Button>
+             <Button type="button" variant="outline" className="h-9 px-3" onClick={() => onAction("reject")}>Tolak</Button>
+           </> : null}
+           {row.approvalStatus === "DISETUJUI" && row.asset?.lifecycleStatus === "DIPINDAHKAN" && (canApprove || canCreate) ? <Button type="button" variant="outline" className="h-9 px-3" onClick={() => onAction("complete")}><Check className="h-4 w-4 mr-2" />Selesaikan</Button> : null}
+           {row.approvalStatus === "MENUNGGU" && (canApprove || canCreate) ? <Button type="button" variant="outline" className="h-9 w-9 p-0" onClick={() => onEdit(row)} aria-label="Edit">
              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-pencil"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>
-           </Button>
-           <Button type="button" variant="danger" className="h-9 w-9 p-0" onClick={() => onDelete(row.assetId)} aria-label="Hapus">
+           </Button> : null}
+           {row.approvalStatus === "MENUNGGU" && (canApprove || canCreate) ? <Button type="button" variant="danger" className="h-9 w-9 p-0" onClick={() => onAction("cancel")} aria-label="Batalkan">
              <X className="h-4 w-4" />
-           </Button>
+           </Button> : null}
         </div>
       </div>
 

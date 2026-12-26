@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { PageHeader, PageStack } from "@/components/ui/page";
 import { useToast } from "@/components/ui/toast";
 import { cn, formatDateTime, humanizeEnum } from "@/lib/utils";
@@ -493,6 +494,7 @@ function BackupSection({ draft }: { draft: SystemSettings }) {
   const [showImportConfirm, setShowImportConfirm] = useState(false);
   const [importingSql, setImportingSql] = useState(false);
   const [downloading, setDownloading] = useState<"sql" | "json" | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<{ format: "sql" | "json"; blob: Blob; filename: string; details: string[] } | null>(null);
   const [backupStatus, setBackupStatus] = useState<{ sqlReady: boolean; restoreEnabled: boolean; restoreReady: boolean } | null>(null);
   const [backupStatusError, setBackupStatusError] = useState("");
 
@@ -508,7 +510,7 @@ function BackupSection({ draft }: { draft: SystemSettings }) {
     return () => { active = false; };
   }, []);
 
-  const downloadBackup = async (format: "sql" | "json") => {
+  const previewBackup = async (format: "sql" | "json") => {
     setDownloading(format);
     try {
       const response = await fetch(`/api/settings/backup?format=${format}`, { cache: "no-store" });
@@ -518,18 +520,30 @@ function BackupSection({ draft }: { draft: SystemSettings }) {
       }
       const blob = await response.blob();
       if (!blob.size) throw new Error("File backup kosong.");
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = response.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] || `ascit_backup.${format}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.push("File backup berhasil dibuat dan unduhan dimulai.", "success");
+      const filename = response.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] || `ascit_backup.${format}`;
+      const details = format === "json"
+        ? Object.entries(JSON.parse(await blob.text()) as Record<string, unknown>)
+            .filter(([, value]) => Array.isArray(value))
+            .map(([key, value]) => `${key}: ${(value as unknown[]).length} data`)
+        : (await blob.text()).match(/^CREATE TABLE .+$/gm)?.slice(0, 12) || [];
+      setPendingBackup({ format, blob, filename, details });
     } catch (error) {
       toast.push(error instanceof Error ? error.message : "Backup gagal dibuat.", "error");
     } finally { setDownloading(null); }
+  };
+
+  const downloadBackup = () => {
+    if (!pendingBackup) return;
+    const url = URL.createObjectURL(pendingBackup.blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = pendingBackup.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setPendingBackup(null);
+    toast.push("File backup berhasil dibuat dan unduhan dimulai.", "success");
   };
 
   const handleImportFile = async (file?: File) => {
@@ -612,6 +626,25 @@ function BackupSection({ draft }: { draft: SystemSettings }) {
 
   return (
     <div className="grid gap-4 animate-page-in">
+      {pendingBackup ? (
+        <Modal title={`Pratinjau Backup ${pendingBackup.format.toUpperCase()}`} onClose={() => setPendingBackup(null)}>
+          <div className="grid gap-4 text-sm">
+            <p className="text-slate-600">File telah disiapkan. Periksa ringkasannya sebelum mengunduh.</p>
+            <div className="rounded-md border bg-slate-50 p-4">
+              <p className="font-bold text-slate-900">{pendingBackup.filename}</p>
+              <p className="mt-1 text-slate-600">Ukuran: {(pendingBackup.blob.size / 1024).toFixed(1)} KB</p>
+            </div>
+            <div className="max-h-64 overflow-auto rounded-md border p-4">
+              <p className="mb-2 font-bold text-slate-800">{pendingBackup.format === "sql" ? "Tabel dalam backup" : "Jumlah data per bagian"}</p>
+              {pendingBackup.details.length ? pendingBackup.details.map((detail) => <p key={detail} className="py-1 text-slate-600">{detail}</p>) : <p className="text-slate-500">Tidak ada rincian data.</p>}
+            </div>
+            <div className="flex justify-end gap-2 border-t pt-4">
+              <Button type="button" variant="outline" onClick={() => setPendingBackup(null)}>Batal</Button>
+              <Button type="button" onClick={downloadBackup}><Download className="h-4 w-4" />Unduh Backup</Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
       <Card>
         <CardHeader>
           <CardTitle>Ekspor Backup Database</CardTitle>
@@ -630,9 +663,9 @@ function BackupSection({ draft }: { draft: SystemSettings }) {
               <p className="mt-2 text-xs text-slate-600">{backupStatusError || (!backupStatus ? "Memeriksa kesiapan backup..." : backupStatus.sqlReady ? "Backup SQL siap digunakan." : "Alat backup PostgreSQL belum tersedia di server.")}</p>
             </div>
             <div className="mt-4">
-              <Button type="button" disabled={!backupStatus?.sqlReady || !!downloading} onClick={() => void downloadBackup("sql")}>
+              <Button type="button" disabled={!backupStatus?.sqlReady || !!downloading} onClick={() => void previewBackup("sql")}>
                 <Download className="h-4 w-4" />
-                {downloading === "sql" ? "Membuat Backup..." : "Unduh SQL Backup"}
+                {downloading === "sql" ? "Membuat Backup..." : "Pratinjau SQL Backup"}
               </Button>
             </div>
           </div>
@@ -679,9 +712,9 @@ function BackupSection({ draft }: { draft: SystemSettings }) {
               </p>
             </div>
             <div className="mt-4">
-              <Button type="button" disabled={!backupStatus || !!downloading} onClick={() => void downloadBackup("json")}>
+              <Button type="button" disabled={!backupStatus || !!downloading} onClick={() => void previewBackup("json")}>
                 <Download className="h-4 w-4" />
-                {downloading === "json" ? "Membuat Ekspor..." : "Unduh JSON Portable"}
+                {downloading === "json" ? "Membuat Ekspor..." : "Pratinjau JSON Portable"}
               </Button>
             </div>
           </div>

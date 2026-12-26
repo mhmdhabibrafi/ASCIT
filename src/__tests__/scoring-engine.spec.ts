@@ -39,7 +39,7 @@ describe("AI scoring engine", () => {
       storage: "1 TB HDD",
       warrantyEndDate: new Date("2020-01-01"),
       conditionStatus: "RUSAK_BERAT",
-      serviceRecords: [{ cost: 1_100_000 }, { cost: 0 }, { cost: 0 }, { cost: 0 }]
+      serviceRecords: [1_100_000, 0, 0, 0].map((cost) => ({ type: "CORRECTIVE", status: "SELESAI", cost }))
     });
 
     expect(result.details.reduce((total, detail) => total + detail.scoreImpact, 0)).toBeGreaterThan(100);
@@ -96,5 +96,25 @@ describe("AI scoring engine", () => {
     expect(result.dataQualityWarnings).toContain(
       "Tanggal pembelian belum tersedia atau tidak valid; faktor umur aset tidak menambah skor."
     );
+  });
+
+  it("menilai perbaikan korektif dan melewatkan biaya preventive serta pekerjaan batal", () => {
+    const result = scoreAsset({
+      ...baseAsset,
+      warrantyEndDate: null,
+      serviceRecords: [
+        ...Array.from({ length: 4 }, () => ({ type: "PREVENTIVE", status: "SELESAI", cost: 300_000 })),
+        { type: "CORRECTIVE", status: "DIBATALKAN", cost: 1_200_000 },
+        { type: "CORRECTIVE", status: "SELESAI", cost: 1_100_000 }
+      ]
+    });
+    expect(result.score).toBe(20);
+    expect(result.details.map(({ factor }) => factor)).toEqual(["Biaya perbaikan"]);
+  });
+
+  it("menandai spesifikasi komputer yang belum diisi tanpa menambah skor", () => {
+    const result = scoreAsset({ ...baseAsset, category: { name: "Komputer PC" }, ram: "-", processor: null });
+    expect(result.score).toBe(0);
+    expect(result.dataQualityWarnings).toContain("Spesifikasi belum tersedia: prosesor, RAM.");
   });
 });

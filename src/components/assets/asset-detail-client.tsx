@@ -141,14 +141,14 @@ export function AssetDetailClient({ id }: { id: string }) {
             <HistoryItem key={row.id} title={`${row.fromUnit?.name || "-"} ke ${row.toUnit?.name || "-"}`} meta={formatDate(row.mutationDate)} badge={row.approvalStatus} description={`${row.fromRoom?.name || "-"} / ${row.toRoom?.name || "-"}`} />
           ))}
         </HistoryCard>
-        <HistoryCard title="Riwayat Maintenance" icon={CalendarClock} empty="Belum ada maintenance.">
-          {asset.serviceRecords?.map((row: any) => (
-            <HistoryItem key={row.id} title={row.technicianName || "Teknisi belum diisi"} meta={formatDate(row.createdAt)} badge={row.statusAfter} description={row.actionTaken} extra={formatCurrency(row.cost || 0)} />
+        <HistoryCard id="riwayat-preventive" title="Riwayat Preventive Maintenance" icon={CalendarClock} empty="Belum ada riwayat preventive.">
+          {asset.serviceRecords?.filter((row: any) => row.type === "PREVENTIVE").map((row: any) => (
+            <HistoryItem key={row.id} title={row.technicianName || "Teknisi belum diisi"} meta={`${row.status === "SELESAI" ? "Selesai" : "Jadwal"}: ${formatDate(row.status === "SELESAI" ? row.completedDate : row.scheduledDate)}`} badge={row.status} description={row.notes || row.actionTaken} extra={formatCurrency(row.cost || 0)} />
           ))}
         </HistoryCard>
         <HistoryCard title="Riwayat Perbaikan" icon={Wrench} empty="Belum ada perbaikan.">
-          {asset.serviceRecords?.map((row: any) => (
-            <HistoryItem key={row.id} title={row.damageType || "Kerusakan"} meta={formatDate(row.createdAt)} badge={row.finalStatus} description={row.symptoms || row.actionTaken} extra={formatCurrency(row.cost || 0)} />
+          {asset.serviceRecords?.filter((row: any) => row.type === "CORRECTIVE").map((row: any) => (
+            <HistoryItem key={row.id} title={row.technicianName || "Kerusakan"} meta={`${row.status === "SELESAI" ? "Selesai" : "Jadwal"}: ${formatDate(row.status === "SELESAI" ? row.completedDate : row.scheduledDate)}`} badge={row.status} description={row.symptoms || row.actionTaken} extra={formatCurrency(row.cost || 0)} />
           ))}
         </HistoryCard>
       </section>
@@ -286,10 +286,10 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function HistoryCard({ title, icon: Icon, empty, children }: { title: string; icon: typeof History; empty: string; children: React.ReactNode }) {
+function HistoryCard({ id, title, icon: Icon, empty, children }: { id?: string; title: string; icon: typeof History; empty: string; children: React.ReactNode }) {
   const hasItems = Array.isArray(children) ? children.length > 0 : Boolean(children);
   return (
-    <Card>
+    <Card id={id} className={id ? "scroll-mt-20" : undefined}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Icon className="h-4 w-4 text-emerald-700" />

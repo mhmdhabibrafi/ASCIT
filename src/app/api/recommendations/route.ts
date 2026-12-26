@@ -12,15 +12,15 @@ export async function GET(req: NextRequest) {
 
   try {
     const searchParams = req.nextUrl.searchParams;
-    const page = parseInt(searchParams.get("page") || "1", 10);
-    const pageSize = Math.min(parseInt(searchParams.get("pageSize") || "20", 10), 100);
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") || "20", 10) || 20));
     const unitId = searchParams.get("unitId");
     const categoryId = searchParams.get("categoryId");
     const status = searchParams.get("status");
     const minScore = searchParams.get("minScore");
     const search = searchParams.get("search");
 
-    const where: any = { asset: { assetType: "IT" } };
+    const where: any = { asset: { assetType: "IT", deletedAt: null } };
     
     if (status) {
       where.scoreStatus = status;
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
       if (categoryId) where.asset.categoryId = categoryId;
       if (search) {
         where.asset.OR = [
-          { name: { contains: search, mode: 'insensitive' } },
+          { assetName: { contains: search, mode: 'insensitive' } },
           { assetCode: { contains: search, mode: 'insensitive' } }
         ];
       }

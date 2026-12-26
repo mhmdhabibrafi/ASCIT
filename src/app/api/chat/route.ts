@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { forbidden, hasSessionPermission } from "@/lib/api";
+import { z } from "zod";
+import { forbidden, hasSessionPermission, requireSession } from "@/lib/api";
 import { Permission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { messagesEndpoint } from "@/lib/ai/common";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { preventiveQuestionPeriod } from "@/lib/preventive-coverage";
+
+const chatRequest = z.object({
+  messages: z.array(z.object({
+    role: z.enum(["user", "assistant"]),
+    content: z.string().trim().min(1).max(4000)
+  })).min(1).max(30),
+  stream: z.boolean().optional()
+});
 
 const SYSTEM_PROMPT = `Anda adalah ASCIT Assistant, asisten AI khusus inventaris dan manajemen aset IT untuk rumah sakit.
 
@@ -93,8 +102,8 @@ async function getAiConfig() {
     const row = await prisma.systemSetting.findUnique({ where: { key: "ai" } });
     if (row && row.value && typeof row.value === "object") {
       const val = row.value as any;
-      if (val.baseUrl) baseUrl = val.baseUrl;
-      if (val.defaultModel) model = val.defaultModel;
+      if (val.baseUrl && !process.env.OLLAMA_BASE_URL) baseUrl = val.baseUrl;
+      if (val.defaultModel && !process.env.OLLAMA_MODEL) model = val.defaultModel;
       if (val.apiTimeoutSeconds) timeoutMs = val.apiTimeoutSeconds * 1000;
       if (typeof val.temperature === "number") temperature = val.temperature;
     }
@@ -104,21 +113,12 @@ async function getAiConfig() {
   return { baseUrl, model, timeoutMs, temperature };
 }
 
-function chatEndpoint(baseUrl: string) {
-  if (baseUrl.includes("11434")) return `${baseUrl.replace(/\/$/, "")}/chat`;
-  return `${baseUrl.replace(/\/$/, "")}/chat/completions`;
-}
-
 export async function POST(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  
-  if (!hasSessionPermission(session as never, Permission.AI_ANALYZE)) return forbidden();
+  const { session, response: sessionResponse } = await requireSession();
+  if (sessionResponse) return sessionResponse;
+  if (!hasSessionPermission(session, Permission.AI_ANALYZE)) return forbidden();
 
-  const userKey = String((session.user as { id?: string }).id || session.user?.email || "unknown");
-  const limit = checkRateLimit(`ai-chat:${userKey}`, 20, 5 * 60 * 1000);
+  const limit = checkRateLimit(`ai-chat:${session.user.id}`, 20, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: "Terlalu banyak pesan. Silakan coba kembali nanti." },
@@ -126,12 +126,32 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json();
-  const messages: Array<{ role: string; content: string }> = body.messages;
-  const streamParam = body.stream === true;
-
-  if (!messages?.length) {
-    return NextResponse.json({ error: "Pesan kosong." }, { status: 400 });
+  const parsed = chatRequest.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Kirim 1–30 pesan valid, masing-masing maksimal 4.000 karakter." }, { status: 400 });
+  }
+  const { messages, stream: streamParam = false } = parsed.data;
+  const latest = messages.at(-1)!;
+  if (latest.role !== "user") {
+    return NextResponse.json({ error: "Pesan terakhir harus berasal dari pengguna." }, { status: 400 });
+  }
+  if (/\bpreventi(?:f|ve)\b/i.test(latest.content) && /\b(berapa|jumlah|cakupan|sudah|belum|laporan|persentase)\b/i.test(latest.content)) {
+    if (!hasSessionPermission(session, Permission.REPORT_READ) && !hasSessionPermission(session, Permission.MAINTENANCE_READ)) return forbidden();
+    const period = preventiveQuestionPeriod(latest.content);
+    if (!period) {
+      return NextResponse.json({ content: "Tulis periode yang ingin dicek, misalnya tahun 2026 atau 1 Januari 2026 sampai 31 Desember 2026." });
+    }
+    try {
+      const [total, done] = await prisma.$transaction([
+        prisma.asset.count({ where: period.assets }),
+        prisma.asset.count({ where: { ...period.assets, serviceRecords: { some: period.completed } } })
+      ], { isolationLevel: "RepeatableRead" });
+      return NextResponse.json({
+        content: `**Laporan Preventive Maintenance · ${period.label}**\n\nSeluruh unit, kategori Komputer PC, Printer, dan Laptop:\n- Sudah preventive: **${done} aset**\n- Belum preventive: **${total - done} aset**\n- Total: **${total} aset**\n\nUntuk filter unit atau kategori tertentu, buka Laporan Preventive Maintenance.`
+      });
+    } catch {
+      return NextResponse.json({ error: "Laporan preventive belum dapat dibaca." }, { status: 503 });
+    }
   }
 
   const config = await getAiConfig();
@@ -188,6 +208,7 @@ export async function POST(request: NextRequest) {
               model: config.model,
               messages: fullMessages,
               stream: streamParam,
+              think: false,
               options: {
                 temperature: config.temperature,
                 num_predict: 512
@@ -201,7 +222,7 @@ export async function POST(request: NextRequest) {
               temperature: config.temperature
             };
 
-        const res = await fetch(chatEndpoint(url), {
+        const res = await fetch(messagesEndpoint(url), {
           method: "POST",
           signal: controller.signal,
           headers: { "Content-Type": "application/json" },

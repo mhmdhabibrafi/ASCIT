@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
+import type { Prisma } from "@prisma/client";
 import { forbidden, hasSessionPermission, requireSession, requestIp } from "@/lib/api";
 import { Permission } from "@/lib/permissions";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { formatPreventiveDate, preventiveCoverageLabels, preventiveCoveragePeriod } from "@/lib/preventive-coverage";
 import { formatCurrency, formatDate, formatDateTime, humanizeEnum, toCsv } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+const MAX_REPORT_ROWS = 20_000;
 
 async function buildExcelWorkbook({
   rows,
@@ -121,9 +124,18 @@ export async function GET(request: NextRequest) {
   const unitId = params.get("unitId") || undefined;
   const categoryId = params.get("categoryId") || undefined;
   const segmentId = params.get("segmentId") || undefined;
+  const roomId = params.get("roomId") || undefined;
+  const lifecycleStatus = params.get("lifecycleStatus") || undefined;
+  const search = params.get("search")?.trim();
   const conditionStatus = params.get("conditionStatus") || undefined;
+  const assetType: "IT" | "VENDOR" = params.get("assetType") === "VENDOR" ? "VENDOR" : "IT";
   const format = params.get("format") || "json";
+  const year = Number(params.get("year") || new Date().getFullYear());
+  const previewOnly = params.get("preview") === "1" && format === "json";
   const isExport = format === "csv" || format === "excel" || format === "xlsx" || format === "xls";
+  if (type === "preventive" && (!Number.isInteger(year) || year < 2000 || year > 2100)) {
+    return NextResponse.json({ error: "Tahun laporan preventive tidak valid." }, { status: 400 });
+  }
 
   // Permission checks
   let allowed = false;
@@ -131,11 +143,14 @@ export async function GET(request: NextRequest) {
     allowed = hasSessionPermission(session, isExport ? Permission.ASSET_EXPORT : Permission.ASSET_READ) ||
               hasSessionPermission(session, isExport ? Permission.REPORT_EXPORT : Permission.REPORT_READ);
   } else if (type === "mutations") {
-    allowed = hasSessionPermission(session, Permission.MUTATION_READ) ||
-              hasSessionPermission(session, isExport ? Permission.REPORT_EXPORT : Permission.REPORT_READ);
-  } else if (type === "services") {
-    allowed = hasSessionPermission(session, Permission.MAINTENANCE_READ) || hasSessionPermission(session, Permission.REPAIR_READ) ||
-              hasSessionPermission(session, isExport ? Permission.REPORT_EXPORT : Permission.REPORT_READ);
+    allowed = isExport ? hasSessionPermission(session, Permission.REPORT_EXPORT) :
+              hasSessionPermission(session, Permission.MUTATION_READ) || hasSessionPermission(session, Permission.REPORT_READ);
+  } else if (type === "services" || type === "preventive") {
+    allowed = isExport ? hasSessionPermission(session, Permission.REPORT_EXPORT) :
+              hasSessionPermission(session, Permission.MAINTENANCE_READ) || hasSessionPermission(session, Permission.REPAIR_READ) || hasSessionPermission(session, Permission.REPORT_READ);
+  } else if (type === "preventive-coverage") {
+    allowed = hasSessionPermission(session, isExport ? Permission.REPORT_EXPORT : Permission.REPORT_READ) ||
+              (!isExport && hasSessionPermission(session, Permission.MAINTENANCE_READ));
   } else {
     allowed = hasSessionPermission(session, isExport ? Permission.REPORT_EXPORT : Permission.REPORT_READ);
   }
@@ -147,24 +162,149 @@ export async function GET(request: NextRequest) {
   let rows: Array<Record<string, unknown>> = [];
   let columns: Array<[string, string]> = [];
   let excelColumnWidths: Record<string, number> = {};
+  let totalRows: number | undefined;
+  let coveragePeriod: string | undefined;
+  const segment = segmentId ? await prisma.segment.findUnique({ where: { id: segmentId }, select: { name: true } }) : null;
+  const segmentOctet = segment?.name.match(/\d+/)?.[0];
+  const assetWhere: Prisma.AssetWhereInput = {
+    assetType,
+    deletedAt: null,
+    ...(unitId ? { unitId } : {}),
+    ...(categoryId ? { categoryId } : {}),
+    ...(roomId ? { roomId } : {}),
+    ...(segmentId ? segmentOctet ? { ipAddress: { startsWith: `192.168.${Number(segmentOctet)}.` } } : { segmentId } : {}),
+    ...(conditionStatus ? { conditionStatus: conditionStatus as never } : {}),
+    ...(lifecycleStatus ? { lifecycleStatus: lifecycleStatus as never } : {}),
+    ...(search ? { OR: [
+      { assetCode: { contains: search, mode: "insensitive" } },
+      { assetName: { contains: search, mode: "insensitive" } },
+      { serialNumber: { contains: search, mode: "insensitive" } },
+      { ipAddress: { contains: search, mode: "insensitive" } },
+      { macAddress: { contains: search, mode: "insensitive" } },
+      { qrToken: { contains: search, mode: "insensitive" } },
+      { unit: { name: { contains: search, mode: "insensitive" } } },
+      { room: { name: { contains: search, mode: "insensitive" } } }
+    ] } : {})
+  };
 
-  if (type === "services") {
+  if (type === "preventive-coverage") {
+    const period = preventiveCoveragePeriod(params.get("startDate"), params.get("endDate"));
+    const coverageStatus = params.get("coverageStatus") || "";
+    if (!period) {
+      return NextResponse.json({ error: "Isi tanggal mulai dan akhir yang valid. Tanggal akhir harus sama atau setelah tanggal mulai." }, { status: 400 });
+    }
+    if (coverageStatus && coverageStatus !== "completed" && coverageStatus !== "pending") {
+      return NextResponse.json({ error: "Status preventive tidak valid." }, { status: 400 });
+    }
+    coveragePeriod = period.label;
+    const { completed } = period;
+    const where: Prisma.AssetWhereInput = {
+      ...assetWhere,
+      ...period.assets,
+      ...(coverageStatus === "completed" ? { serviceRecords: { some: completed } } : {}),
+      ...(coverageStatus === "pending" ? { serviceRecords: { none: completed } } : {})
+    };
+    totalRows = await prisma.asset.count({ where });
+    if (!previewOnly && totalRows > MAX_REPORT_ROWS) return NextResponse.json({ error: `Laporan melebihi ${MAX_REPORT_ROWS} baris. Persempit filter sebelum mengekspor.` }, { status: 413 });
+    const assets = await prisma.asset.findMany({
+      where,
+      select: {
+        assetCode: true,
+        assetName: true,
+        category: { select: { name: true } },
+        unit: { select: { name: true } },
+        room: { select: { name: true } },
+        serviceRecords: {
+          where: completed,
+          orderBy: { completedDate: "desc" },
+          take: 1,
+          select: { completedDate: true }
+        }
+      },
+      orderBy: { assetCode: "asc" },
+      ...(previewOnly ? { take: 10 } : {})
+    });
+    rows = assets.map((asset) => {
+      const date = asset.serviceRecords[0]?.completedDate;
+      return {
+        kode: asset.assetCode,
+        aset: asset.assetName,
+        kategori: asset.category?.name,
+        unit: asset.unit?.name,
+        ruangan: asset.room?.name,
+        status: date ? preventiveCoverageLabels.completed : preventiveCoverageLabels.pending,
+        selesai: date ? formatPreventiveDate(date) : "—",
+        periode: coveragePeriod
+      };
+    });
+    columns = [
+      ["kode", "Kode Aset"], ["aset", "Aset"], ["kategori", "Kategori"], ["unit", "Unit"],
+      ["ruangan", "Ruangan"], ["status", "Status Preventive"], ["selesai", "Terakhir Selesai dalam Periode"]
+    ];
+    if (isExport || previewOnly) columns.push(["periode", "Periode"]);
+  } else if (type === "preventive") {
+    const start = new Date(Date.UTC(year, 0, 1));
+    const end = new Date(Date.UTC(year + 1, 0, 1));
+    const inYear = { gte: start, lt: end };
+    const where: Prisma.ServiceRecordWhereInput = {
+      type: "PREVENTIVE",
+      asset: { ...assetWhere, assetType: "IT" },
+      OR: [{ scheduledDate: inYear }, { status: "SELESAI", completedDate: inYear }]
+    };
+    const recordCount = await prisma.serviceRecord.count({ where });
+    if (recordCount > MAX_REPORT_ROWS) return NextResponse.json({ error: `Laporan melebihi ${MAX_REPORT_ROWS} record. Persempit filter sebelum mengekspor.` }, { status: 413 });
     const records = await prisma.serviceRecord.findMany({
-      where: { asset: { assetType: "IT" } },
+      where,
+      select: { assetId: true, status: true, scheduledDate: true, completedDate: true, asset: { select: { assetCode: true, assetName: true, unit: { select: { name: true } } } } }
+    });
+    const monthly = new Map<string, { bulan: string; kode: string; aset: string; unit: string; dijadwalkan: number; selesai: number }>();
+    for (const record of records) {
+      for (const [date, field] of [[record.scheduledDate, "dijadwalkan"], [record.status === "SELESAI" ? record.completedDate : null, "selesai"]] as const) {
+        if (!date || date < start || date >= end) continue;
+        const month = date.toISOString().slice(0, 7);
+        const key = `${month}:${record.assetId}`;
+        if (!monthly.has(key)) monthly.set(key, {
+          bulan: new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }),
+          kode: record.asset.assetCode,
+          aset: record.asset.assetName,
+          unit: record.asset.unit?.name || "-",
+          dijadwalkan: 0,
+          selesai: 0
+        });
+        monthly.get(key)![field] += 1;
+      }
+    }
+    const monthlyRows = [...monthly.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);
+    totalRows = monthlyRows.length;
+    rows = previewOnly ? monthlyRows.slice(0, 10) : monthlyRows;
+    columns = [["bulan", "Bulan"], ["kode", "Kode Aset"], ["aset", "Perangkat"], ["unit", "Unit"], ["dijadwalkan", "Dijadwalkan"], ["selesai", "Selesai"]];
+  } else if (type === "services") {
+    const where = { asset: { ...assetWhere, assetType: "IT" as const } };
+    totalRows = await prisma.serviceRecord.count({ where });
+    if (!previewOnly && totalRows > MAX_REPORT_ROWS) return NextResponse.json({ error: `Laporan melebihi ${MAX_REPORT_ROWS} baris. Persempit filter sebelum mengekspor.` }, { status: 413 });
+    const records = await prisma.serviceRecord.findMany({
+      where,
       include: { asset: { include: { unit: true } } },
-      orderBy: { completedDate: "desc" }
+      orderBy: { completedDate: "desc" },
+      ...(previewOnly ? { take: 10 } : {})
     });
     rows = records.map((item) => ({
-      tanggal: item.completedDate ? formatDate(item.completedDate) : "-",
+      jenis: humanizeEnum(item.type),
+      status: humanizeEnum(item.status),
+      jadwal: item.scheduledDate ? formatDate(item.scheduledDate) : "-",
+      selesai: item.completedDate ? formatDate(item.completedDate) : "-",
       kode: item.asset.assetCode,
       aset: item.asset.assetName,
       unit: item.asset.unit?.name || "-",
       teknisi: item.technicianName,
-      hasil: item.actionTaken,
+      hasil: item.type === "PREVENTIVE" ? (item.notes || item.actionTaken || "-") : (item.actionTaken || item.notes || "-"),
       biaya: formatCurrency((item.cost || 0).toString())
     }));
     columns = [
-      ["tanggal", "Tanggal"],
+      ["jenis", "Jenis"],
+      ["status", "Status"],
+      ["jadwal", "Tanggal Jadwal"],
+      ["selesai", "Tanggal Selesai"],
       ["kode", "Kode Aset"],
       ["aset", "Aset"],
       ["unit", "Unit"],
@@ -173,10 +313,14 @@ export async function GET(request: NextRequest) {
       ["biaya", "Biaya"]
     ];
   } else if (type === "mutations") {
+    const where = { asset: { ...assetWhere, assetType: "IT" as const } };
+    totalRows = await prisma.assetMutation.count({ where });
+    if (!previewOnly && totalRows > MAX_REPORT_ROWS) return NextResponse.json({ error: `Laporan melebihi ${MAX_REPORT_ROWS} baris. Persempit filter sebelum mengekspor.` }, { status: 413 });
     const records = await prisma.assetMutation.findMany({
-      where: { asset: { assetType: "IT" } },
+      where,
       include: { asset: true, fromUnit: true, toUnit: true, fromRoom: true, toRoom: true },
-      orderBy: { mutationDate: "desc" }
+      orderBy: { mutationDate: "desc" },
+      ...(previewOnly ? { take: 10 } : {})
     });
     rows = records.map((item) => ({
       tanggal: formatDate(item.mutationDate),
@@ -197,11 +341,13 @@ export async function GET(request: NextRequest) {
       ["alasan", "Alasan"]
     ];
   } else if (type === "ai") {
+    const where = { asset: { ...assetWhere, assetType: "IT" as const } };
+    if (previewOnly) totalRows = Math.min(200, await prisma.aiAssetRecommendation.count({ where }));
     const records = await prisma.aiAssetRecommendation.findMany({
-      where: { asset: { assetType: "IT" } },
+      where,
       include: { asset: { include: { unit: true, category: true } }, run: true },
       orderBy: { score: "desc" },
-      take: 200
+      take: previewOnly ? 10 : 200
     });
     rows = records.map((item) => ({
       kode: item.asset.assetCode,
@@ -226,13 +372,8 @@ export async function GET(request: NextRequest) {
       ["tahun", "Tahun"]
     ];
   } else {
-    const assetWhere = {
-      assetType: "IT" as const,
-      ...(unitId ? { unitId } : {}),
-      ...(categoryId ? { categoryId } : {}),
-      ...(segmentId ? { segmentId } : {}),
-      ...(conditionStatus ? { conditionStatus: conditionStatus as never } : {})
-    };
+    totalRows = await prisma.asset.count({ where: assetWhere });
+    if (!previewOnly && totalRows > MAX_REPORT_ROWS) return NextResponse.json({ error: `Laporan melebihi ${MAX_REPORT_ROWS} baris. Persempit filter sebelum mengekspor.` }, { status: 413 });
     const assets = await prisma.asset.findMany({
       where: assetWhere,
       include: {
@@ -248,7 +389,8 @@ export async function GET(request: NextRequest) {
           take: 1
         }
       },
-      orderBy: { assetCode: "asc" }
+      orderBy: { assetCode: "asc" },
+      ...(previewOnly ? { take: 10 } : {})
     });
     rows = assets.map((asset, index) => {
       const condition = humanizeEnum(asset.conditionStatus || "");
@@ -374,14 +516,14 @@ export async function GET(request: NextRequest) {
       const buffer = await buildExcelWorkbook({
           rows,
           columns,
-          title: type === "assets" ? "Data Aset IT" : `Laporan ${humanizeEnum(type)}`,
-          subtitle: type === "assets" ? `Data lengkap inventaris aset IT. Dicetak ${formatDateTime(new Date())}.` : undefined,
+          title: coveragePeriod ? "Laporan Preventive Maintenance" : type === "assets" ? `Data Aset ${assetType === "VENDOR" ? "Vendor" : "IT"}` : `Laporan ${humanizeEnum(type)}`,
+          subtitle: coveragePeriod || (type === "assets" ? `Data lengkap inventaris aset ${assetType === "VENDOR" ? "vendor" : "IT"}. Dicetak ${formatDateTime(new Date())}.` : undefined),
           columnWidths: excelColumnWidths
       });
       return new NextResponse(Buffer.from(buffer), {
         headers: {
           "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "Content-Disposition": `attachment; filename="ascit-${type}.xlsx"`
+          "Content-Disposition": `attachment; filename="ascit-${type}${type === "assets" && assetType === "VENDOR" ? "-vendor" : ""}.xlsx"`
         }
       });
     }
@@ -390,12 +532,12 @@ export async function GET(request: NextRequest) {
       return new NextResponse(toCsv(rows, columns), {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="ascit-${type}.csv"`
+          "Content-Disposition": `attachment; filename="ascit-${type}${type === "assets" && assetType === "VENDOR" ? "-vendor" : ""}.csv"`
         }
       });
     }
 
-    return NextResponse.json({ rows, columns });
+    return NextResponse.json({ rows, columns, ...(previewOnly ? { totalRows, maxRows: MAX_REPORT_ROWS } : {}) });
   } catch (error) {
     return NextResponse.json({ error: "Terjadi kesalahan internal server" }, { status: 500 });
   }

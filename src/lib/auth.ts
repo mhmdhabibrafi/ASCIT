@@ -70,12 +70,14 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
         token.role = user.role;
+        token.loginAt = Date.now();
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
         session.user.id = String(token.id);
+        session.user.loginAt = Number(token.loginAt) || 0;
         const currentUser = token.id ? await prisma.user.findUnique({ where: { id: String(token.id) }, select: { role: { select: { name: true, permissions: true } } } }) : null;
         session.user.role = currentUser?.role.name || String(token.role);
         session.user.permissions = currentUser ? normalizePermissions(currentUser.role.permissions, currentUser.role.name) : [];

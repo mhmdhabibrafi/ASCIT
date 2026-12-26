@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
       }
       for (const row of rows(backup.assets)) {
         const data = pick(row, [
-          "assetCode", "assetName", "categoryId", "brandId", "vendorId", "unitId", "roomId", "segmentId", "responsibleUserId",
+          "assetCode", "assetName", "assetType", "categoryId", "brandId", "vendorId", "unitId", "roomId", "segmentId", "responsibleUserId",
           "model", "serialNumber", "ipAddress", "macAddress", "operatingSystem", "processor", "ram", "storage", "purchasePrice",
           "invoiceNumber", "conditionStatus", "lifecycleStatus", "qrToken", "qrCodeUrl", "photoUrl", "notes", "createdById"
         ]);
@@ -114,6 +114,12 @@ export async function POST(request: NextRequest) {
       for (const row of rows(backup.mutations)) {
         if (!availableAssetIds.has(String(row.assetId))) continue;
         const data = pick(row, ["assetId", "fromUnitId", "fromRoomId", "toUnitId", "toRoomId", "oldResponsibleUserId", "newResponsibleUserId", "reason", "approvalStatus", "approvedById", "notes", "createdById"]);
+        for (const field of ["fromUnitId", "toUnitId"]) {
+          if (typeof data[field] === "string") data[field] = unitIds.get(data[field]) ?? data[field];
+        }
+        for (const field of ["fromRoomId", "toRoomId"]) {
+          if (typeof data[field] === "string") data[field] = roomIds.get(data[field]) ?? data[field];
+        }
         data.mutationDate = requiredDate(row.mutationDate, "Tanggal mutasi");
         data.approvedAt = optionalDate(row.approvedAt);
         data.oldResponsibleUserId = null;
@@ -163,7 +169,7 @@ function pick(row: Record<string, unknown>, fields: string[]) {
 function sanitizeValue(value: unknown): unknown {
   if (typeof value === "string") {
     // Backup lama dapat memuat lone-surrogate/NUL yang ditolak PostgreSQL UTF-8.
-    return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uD800-\uDFFF]/g, "�");
+    return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uD800-\uDFFF]/gu, "�");
   }
   if (Array.isArray(value)) return value.map(sanitizeValue);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, sanitizeValue(item)]));

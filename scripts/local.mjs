@@ -58,7 +58,7 @@ async function ensureDatabase() {
   try {
     const result = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [localDb.database]);
     if (result.rowCount === 0) {
-      await client.query(`CREATE DATABASE "${localDb.database}"`);
+      await client.query(`CREATE DATABASE "${localDb.database}" WITH TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`);
     }
   } finally {
     await client.end();
@@ -66,7 +66,7 @@ async function ensureDatabase() {
   console.log(`[database] PostgreSQL lokal siap di ${localDb.host}:${localDb.port}/${localDb.database}`);
 }
 
-async function setup({ generateClient = false } = {}) {
+async function setup({ generateClient = false, seed = false } = {}) {
   await ensureDatabase();
   if (generateClient || !existsSync(path.join("node_modules", ".prisma", "client", "index.js"))) {
     await run(process.execPath, ["node_modules/prisma/build/index.js", "generate"]);
@@ -74,8 +74,19 @@ async function setup({ generateClient = false } = {}) {
     console.log("[prisma] Client sudah tersedia; generate dilewati agar aman saat aplikasi lain masih memakai DLL.");
   }
   await run(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"]);
-  if (!process.argv.includes("--skip-seed")) {
-    await run(process.execPath, ["node_modules/tsx/dist/cli.mjs", "prisma/seed.ts"]);
+  if (seed && !process.argv.includes("--skip-seed")) {
+    const client = postgres.getPgClient(localDb.database, localDb.host);
+    await client.connect();
+    let hasUsers;
+    try {
+      hasUsers = Number((await client.query('SELECT (SELECT COUNT(*) FROM "User") + (SELECT COUNT(*) FROM "Asset") + (SELECT COUNT(*) FROM "Role") AS count')).rows[0].count) > 0;
+    } finally {
+      await client.end();
+    }
+    if (hasUsers) console.log("[database] data sudah ada; seed dilewati agar data tetap aman.");
+    else await run(process.execPath, ["node_modules/tsx/dist/cli.mjs", "prisma/seed.ts"], {
+      env: { ...appEnv, ALLOW_DEMO_PASSWORDS: process.argv.includes("--demo") ? "true" : appEnv.ALLOW_DEMO_PASSWORDS }
+    });
   }
   await run(process.execPath, ["scripts/db-health.mjs"]);
 }
@@ -106,7 +117,7 @@ async function status() {
 
 async function main() {
   if (action === "setup") {
-    await setup({ generateClient: true });
+    await setup({ generateClient: true, seed: true });
     await postgres.stop();
     console.log("[database] setup selesai; data tersimpan dan database dihentikan.");
   }

@@ -24,6 +24,7 @@ import {
   Play,
   RotateCcw
 } from "lucide-react";
+import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -46,6 +47,8 @@ import { Field, Select } from "@/components/ui/form";
 import { MetricCard } from "@/components/ui/metric-card";
 import { PageHeader, PageStack } from "@/components/ui/page";
 import { useToast } from "@/components/ui/toast";
+import { ReportExportButton } from "@/components/ui/export-preview";
+import { FloatingChat } from "@/components/chat/floating-chat";
 import { formatDateTime, humanizeEnum } from "@/lib/utils";
 
 type MasterData = {
@@ -68,6 +71,7 @@ type Recommendation = {
   priority?: string;
   recommendation: string;
   reason: string;
+  aiReason?: string | null;
   nextYearPlan?: string | null;
   openModelSucceeded: boolean;
   openModelErrorMessage?: string | null;
@@ -131,6 +135,7 @@ type AnalysisMode = "FAST" | "RECOMMENDED" | "FULL";
 type AiPreview = {
   mode: AnalysisMode;
   threshold: number | null;
+  maxFullAssets: number;
   matchingAssets: number;
   assetsToEvaluate: number;
   eligibleAiAssets: number;
@@ -140,6 +145,12 @@ type AiPreview = {
   queueAhead: number;
   capped: boolean;
 };
+
+const analysisModes = [
+  { value: "FAST", label: "Cepat", icon: Zap, description: "Skor risiko berdasarkan aturan ASCIT." },
+  { value: "RECOMMENDED", label: "Rekomendasi", icon: Sparkles, description: "Tambahkan penjelasan Ollama untuk skor 80 ke atas." },
+  { value: "FULL", label: "Lengkap", icon: Bot, description: "Tambahkan penjelasan Ollama untuk skor 30 ke atas." }
+] as const;
 
 const metricConfig = [
   { label: "Processor", type: "UPGRADE_PROCESSOR", icon: Cpu, tone: "info" },
@@ -160,6 +171,7 @@ const scoringFactors = [
 
 const statusColors: Record<string, string> = {
   AMAN: "#059669",
+  DATA_BELUM_LENGKAP: "#b45309",
   PERLU_DIPANTAU: "#d97706",
   DIREKOMENDASIKAN_UPGRADE: "#0d9488",
   PRIORITAS_PENGGANTIAN: "#dc2626"
@@ -234,13 +246,14 @@ function FormattedExecutiveSummary({ text }: { text: string }) {
 
 export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean }) {
   const toast = useToast();
+  const { data: session } = useSession();
   const [run, setRun] = useState<AiRun | null>(null);
   const [master, setMaster] = useState<MasterData | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedMode, setSelectedMode] = useState<AnalysisMode>("FAST");
-  const [forceAiRegenerate, setForceAiRegenerate] = useState(false);
+  const [runtime, setRuntime] = useState<{ reachable: boolean; model: string; responseTimeMs: number } | null>(null);
   const [jobActionPending, setJobActionPending] = useState<string | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [preview, setPreview] = useState<AiPreview | null>(null);
@@ -284,6 +297,22 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function readRuntime() {
+      try {
+        const response = await fetch("/api/system/health?runtime=1", { cache: "no-store", signal: controller.signal });
+        const data = response.ok ? (await response.json()).aiMetrics : null;
+        setRuntime(data?.runtime ? { ...data.runtime, model: data.model } : null);
+      } catch {
+        if (!controller.signal.aborted) setRuntime(null);
+      }
+    }
+    void readRuntime();
+    const interval = setInterval(readRuntime, 30_000);
+    return () => { controller.abort(); clearInterval(interval); };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -355,7 +384,7 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
         body: JSON.stringify({
           ...filters,
           mode: selectedMode,
-          forceAiRegenerate
+          limit: selectedMode === "FULL" ? preview?.maxFullAssets : undefined
         })
       });
 
@@ -453,7 +482,11 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
       })),
     [recommendations]
   );
-  const statusData = useMemo(() => countBy(recommendations, (item) => item.scoreStatus), [recommendations]);
+  const statusData = useMemo(() => countBy(recommendations, (item) =>
+    item.scoreStatus === "AMAN" && item.details?.some((detail) => detail.factor === "Kelengkapan data")
+      ? "DATA_BELUM_LENGKAP"
+      : item.scoreStatus
+  ), [recommendations]);
   const recommendationData = useMemo(
     () =>
       countBy(
@@ -503,82 +536,50 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
           description="Evaluasi instan berbasis Rule Engine untuk 1.000+ aset, diperkaya secara asinkron dengan narasi AI Ollama lokal."
         />
       )}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Bot aria-hidden="true" className="h-5 w-5 text-emerald-700" />
+          <span className="text-sm font-semibold text-slate-900">Ollama</span>
+          <Badge tone={runtime ? runtime.reachable ? "success" : "danger" : "muted"}>
+            {runtime ? runtime.reachable ? "Terhubung" : "Tidak terhubung" : "Status belum tersedia"}
+          </Badge>
+          {runtime && <span className="text-sm text-slate-600">{runtime.model}{runtime.reachable ? ` · ${runtime.responseTimeMs} ms` : ""}</span>}
+        </div>
+        <Link className="text-sm font-semibold text-emerald-700 hover:underline" href="/monitoring">Monitoring sistem</Link>
+      </section>
 
       <Card>
         <CardHeader className="flex flex-col gap-2">
           <CardTitle className="flex items-center gap-2">
             <SlidersHorizontal className="h-4 w-4 text-emerald-700" />
-            Parameter & Mode Analisis
+            Pengaturan Analisis
           </CardTitle>
           <p className="text-sm leading-6 text-muted-foreground">
-            Pilih mode eksekusi. Rule Engine akan menilai seluruh aset dalam detik pertama. Pengayaan narasi Ollama lokal dijalankan secara asinkron di latar belakang.
+            Pilih cakupan dan mode analisis. Penjelasan Ollama diproses melalui antrean.
           </p>
         </CardHeader>
         <CardContent className="grid gap-4">
-          {/* Mode Selector */}
-          <div className="grid gap-3 sm:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => setSelectedMode("FAST")}
-              className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
-                selectedMode === "FAST"
-                  ? "border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20"
-                  : "border-slate-200 bg-white hover:border-slate-300"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black uppercase text-emerald-800 flex items-center gap-1.5">
-                  <Zap className="h-3.5 w-3.5 text-emerald-600" />
-                  Mode Cepat (FAST)
-                </span>
-                {selectedMode === "FAST" && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
-              </div>
-              <p className="mt-1 text-xs text-slate-600 leading-5">
-                Rule Engine 100% instan untuk semua aset. Bebas beban LLM, disarankan untuk pemindaian berkala 1.000 aset.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSelectedMode("RECOMMENDED")}
-              className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
-                selectedMode === "RECOMMENDED"
-                  ? "border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20"
-                  : "border-slate-200 bg-white hover:border-slate-300"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black uppercase text-emerald-800 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
-                  Mode Rekomendasi
-                </span>
-                {selectedMode === "RECOMMENDED" && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
-              </div>
-              <p className="mt-1 text-xs text-slate-600 leading-5">
-                Rule Engine instan + Narasi AI otomatis untuk aset risiko tinggi (Skor ≥ 80) & Ringkasan Agregat Eksekutif.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSelectedMode("FULL")}
-              className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
-                selectedMode === "FULL"
-                  ? "border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20"
-                  : "border-slate-200 bg-white hover:border-slate-300"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black uppercase text-emerald-800 flex items-center gap-1.5">
-                  <Bot className="h-3.5 w-3.5 text-emerald-600" />
-                  Mode Lengkap (FULL)
-                </span>
-                {selectedMode === "FULL" && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
-              </div>
-              <p className="mt-1 text-xs text-slate-600 leading-5">
-                Rule Engine + Narasi AI untuk semua aset terpilih (Skor ≥ 30, Maks 50 aset per eksekusi).
-              </p>
-            </button>
+          <div className="grid gap-3 sm:grid-cols-3" role="group" aria-label="Mode analisis">
+            {analysisModes.map(({ value, label, description, icon: Icon }) => {
+              const selected = selectedMode === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setSelectedMode(value)}
+                  className={`rounded-xl border p-3.5 text-left transition ${selected ? "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600" : "border-slate-200 bg-white hover:border-emerald-300"}`}
+                >
+                  <span className="flex items-center gap-2 text-sm font-bold text-emerald-900">
+                    <Icon aria-hidden="true" className="h-4 w-4 text-emerald-700" />
+                    {label}
+                    {selected && <CheckCircle2 aria-hidden="true" className="ml-auto h-4 w-4 text-emerald-700" />}
+                  </span>
+                  <span className="mt-1 block text-xs leading-5 text-slate-600">{description}</span>
+                  {value === "FULL" && preview?.maxFullAssets && <span className="mt-1 block text-xs font-semibold text-slate-700">Maksimal {preview.maxFullAssets} aset per analisis</span>}
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[180px_minmax(220px,1fr)_minmax(220px,1fr)]">
@@ -638,7 +639,7 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Kelengkapan data</div>
                   <div className={`mt-1 text-lg font-black ${preview.dataQualityWarningAssets ? "text-amber-700" : "text-emerald-700"}`}>{preview.dataQualityWarningAssets}</div>
-                  <div className="text-[11px] text-slate-500">aset memiliki tanggal penting yang kosong</div>
+                  <div className="text-[11px] text-slate-500">aset dengan tanggal atau spesifikasi yang perlu dilengkapi</div>
                 </div>
               </div>
             ) : (
@@ -646,23 +647,13 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
             )}
           </div>
 
-          <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={forceAiRegenerate}
-                onChange={(e) => setForceAiRegenerate(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-              />
-              Paksa regenerasi cache AI (Bypass AI Cache)
-            </label>
-
-            <div className="flex items-center gap-2">
+          <div className="flex justify-end border-t pt-4">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => void load()}>
                 <Search className="h-4 w-4" />
                 Filter
               </Button>
-              <Button type="button" className="w-full whitespace-nowrap sm:w-auto font-bold bg-emerald-700 hover:bg-emerald-800 text-white" onClick={runAnalysis} disabled={running || isRunActive}>
+              <Button type="button" className="w-full whitespace-nowrap sm:w-auto font-bold bg-emerald-700 hover:bg-emerald-800 text-white" onClick={runAnalysis} disabled={running || isRunActive || (selectedMode === "FULL" && (previewLoading || preview?.mode !== "FULL"))}>
                 {running || isRunActive ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                 {isRunActive ? "AI Sedang Berjalan..." : `Jalankan Analisis (${selectedMode})`}
               </Button>
@@ -862,13 +853,10 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
                 {run ? `${run.runCode} - ${formatDateTime(run.createdAt)} - ${run.summary}` : "Belum ada analisis untuk filter ini."}
               </p>
             </div>
-            <a
-              className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md border bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              href="/api/reports?type=ai&format=csv"
-            >
+            <ReportExportButton title="AI Decision Support CSV" previewUrl="/api/reports?type=ai" downloadUrl="/api/reports?type=ai&format=csv">
               <Download className="h-4 w-4" />
               Export CSV
-            </a>
+            </ReportExportButton>
           </CardHeader>
           <CardContent className="grid gap-3">
             {recommendations.length ? (
@@ -883,6 +871,7 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
                       isPending={jobActionPending === recommendation.asset.id || jobActionPending === recommendation.id}
                       jobs={run?.jobs}
                       runMode={run?.analysisMode || run?.mode || "FAST"}
+                      canAnalyze={Boolean(session?.user?.permissions?.includes("ai:analyze"))}
                     />
                   ))}
                 </div>
@@ -907,6 +896,7 @@ export function AiDecisionClient({ hideHeader = false }: { hideHeader?: boolean 
           </CardContent>
         </Card>
       </section>
+      {session?.user?.permissions?.includes("ai:analyze") && <FloatingChat key={session.user.id} />}
     </PageStack>
   );
 }
@@ -1055,7 +1045,8 @@ function RecommendationItem({
   onRetryJob,
   isPending,
   jobs,
-  runMode
+  runMode,
+  canAnalyze
 }: {
   recommendation: Recommendation;
   onTriggerManualJob: (assetId: string) => void;
@@ -1063,9 +1054,11 @@ function RecommendationItem({
   isPending: boolean;
   jobs?: AiJob[];
   runMode?: "FAST" | "RECOMMENDED" | "FULL";
+  canAnalyze: boolean;
 }) {
-  const repairCount = recommendation.asset._count?.serviceRecords || 0;
-  const details = recommendation.details || [];
+  const serviceCount = recommendation.asset._count?.serviceRecords;
+  const details = recommendation.details?.filter((detail) => detail.scoreImpact > 0) || [];
+  const warnings = recommendation.details?.filter((detail) => detail.factor === "Kelengkapan data") || [];
 
   const assetJob = jobs?.find((j) => j.assetId === recommendation.asset.id);
 
@@ -1095,13 +1088,14 @@ function RecommendationItem({
             <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-700">
               {recommendation.asset.assetCode}
             </span>
-            <Badge>{humanizeEnum(recommendation.scoreStatus)}</Badge>
+            {warnings.length > 0 && <Badge tone="warning">Data belum lengkap</Badge>}
+            {(warnings.length === 0 || recommendation.scoreStatus !== "AMAN") && <Badge>{humanizeEnum(recommendation.scoreStatus)}</Badge>}
             <span className="text-xs font-bold uppercase text-muted-foreground">Skor Risiko {recommendation.score}/100</span>
             {recommendation.openModelSucceeded ? (
               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 border border-emerald-200">
                 <Sparkles className="h-3 w-3" /> AI Enriched
               </span>
-            ) : runMode === "FAST" ? (
+            ) : runMode === "FAST" && !assetJob ? (
               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 border border-emerald-200">
                 <Zap className="h-3 w-3" /> Rule Engine
               </span>
@@ -1117,12 +1111,12 @@ function RecommendationItem({
           </div>
           <h3 className="mt-2 text-sm font-semibold text-slate-950">{recommendation.asset.assetName}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            {recommendation.asset.unit?.name || "-"} / {recommendation.asset.category?.name || "-"} / {repairCount} riwayat perbaikan
+            {recommendation.asset.unit?.name || "-"} / {recommendation.asset.category?.name || "-"}{serviceCount !== undefined ? ` / ${serviceCount} catatan servis` : ""}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {!recommendation.openModelSucceeded && runMode !== "FAST" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {canAnalyze && !recommendation.openModelSucceeded ? (
             assetJob?.status === "FAILED" ? (
               <Button
                 type="button"
@@ -1175,12 +1169,15 @@ function RecommendationItem({
         <div className="lg:col-span-2">
           <InfoBlock
             label={recommendation.openModelSucceeded ? "Analisis Naratif AI (Ollama Lokal)" : "Alasan Penilaian (Rule Engine)"}
-            value={recommendation.reason}
+            value={recommendation.openModelSucceeded ? recommendation.aiReason || recommendation.reason : recommendation.reason}
             note={aiNote}
             noteColor={aiNoteColor}
           />
         </div>
       </div>
+      {warnings.length > 0 && <ul className="mt-3 grid list-disc gap-1 rounded-lg bg-amber-50 py-3 pl-8 pr-3 text-sm text-amber-900">
+        {warnings.map(({ message }) => <li key={message}>{message}</li>)}
+      </ul>}
 
       <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4">
         <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-slate-400">Faktor Pemicu Skor Rule Engine</div>

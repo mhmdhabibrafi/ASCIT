@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { MetricCard } from "@/components/ui/metric-card";
 import { Modal } from "@/components/ui/modal";
+import { ReportExportButton } from "@/components/ui/export-preview";
 import { EmptyPanel, PageHeader, PageStack } from "@/components/ui/page";
 import { MetricSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -72,6 +73,7 @@ export function AssetsClient({ assetType = "IT" }: { assetType?: "IT" | "VENDOR"
   const [form, setForm] = useState<Record<string, string>>(emptyForm);
   const [isSaving, setIsSaving] = useState(false);
   const [filters, setFilters] = useState({ search: "", categoryId: "", unitId: "", roomId: "", segmentId: "", conditionStatus: "", lifecycleStatus: "" });
+  const [appliedFilters, setAppliedFilters] = useState(filters);
   const [sortBy, setSortBy] = useState("newest");
   const [visibleCount, setVisibleCount] = useState(10);
   const [printingAllQr, setPrintingAllQr] = useState(false);
@@ -236,6 +238,7 @@ export function AssetsClient({ assetType = "IT" }: { assetType?: "IT" | "VENDOR"
     setLoading(true);
     setVisibleCount(10);
     const query = new URLSearchParams({ ...nextFilters, assetType });
+    if (assetType === "IT") query.set("includePreventive", "1");
     try {
       const responses = await Promise.all([
         fetch(`/api/assets?${query}`),
@@ -247,6 +250,7 @@ export function AssetsClient({ assetType = "IT" }: { assetType?: "IT" | "VENDOR"
         setMaster(masterJson);
       }
       const nextAssets = assetJson.data || [];
+      if (responses[0].ok) setAppliedFilters(nextFilters);
       setAssets(nextAssets);
       setSelectedAsset((current: any | null) => {
         if (!nextAssets.length) return null;
@@ -412,10 +416,6 @@ export function AssetsClient({ assetType = "IT" }: { assetType?: "IT" | "VENDOR"
     await load();
   }
 
-  function exportExcel() {
-    window.location.href = `/api/reports?type=assets&assetType=${assetType}&format=excel`;
-  }
-
   function resetFilters() {
     const nextFilters = { search: "", categoryId: "", unitId: "", roomId: "", segmentId: "", conditionStatus: "", lifecycleStatus: "" };
     setFilters(nextFilters);
@@ -496,11 +496,16 @@ export function AssetsClient({ assetType = "IT" }: { assetType?: "IT" | "VENDOR"
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
               Refresh
             </Button>
-            {assetType === "IT" && (
-              <Button type="button" variant="outline" onClick={exportExcel} disabled={!canExport}>
+            {canExport && (
+              <ReportExportButton
+                title={`Aset ${assetType === "VENDOR" ? "Vendor" : "IT"} Excel`}
+                previewUrl={`/api/reports?${new URLSearchParams({ ...appliedFilters, type: "assets", assetType })}`}
+                downloadUrl={`/api/reports?${new URLSearchParams({ ...appliedFilters, type: "assets", assetType, format: "excel" })}`}
+                disabled={loading}
+              >
                 <Download className="h-4 w-4" />
                 Export
-              </Button>
+              </ReportExportButton>
             )}
             <Button type="button" variant="outline" onClick={() => void printAllQr()} disabled={!canExport || printingAllQr || loading}>
               {printingAllQr ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
@@ -783,13 +788,14 @@ export function AssetsClient({ assetType = "IT" }: { assetType?: "IT" | "VENDOR"
 
 
 function AssetRow({ asset, active, onSelect, onEdit, onPrint, onRemove, canEdit, canDelete }: any) {
+  const preventive = asset.serviceRecords?.[0];
   return (
     <article
       role="button"
       tabIndex={0}
       onClick={onSelect}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
           onSelect();
         }
@@ -812,6 +818,12 @@ function AssetRow({ asset, active, onSelect, onEdit, onPrint, onRemove, canEdit,
             {[asset.brand?.name, asset.model].filter(Boolean).join(" ") || "Merek/model belum diatur"}
           </span>
         </div>
+        {asset.serviceRecords && <div className="mt-2 text-xs text-slate-600">
+          <Link href={`/assets/${asset.id}#riwayat-preventive`} onClick={(event) => event.stopPropagation()} className="font-semibold text-emerald-700 hover:underline">
+            Riwayat preventive
+          </Link>
+          <p>{preventive ? `${humanizeEnum(preventive.status)} · ${formatDate(preventive.status === "SELESAI" ? preventive.completedDate : preventive.scheduledDate)}` : "Belum ada record"}</p>
+        </div>}
       </div>
 
       <div className="min-w-0 text-xs lg:border-l lg:border-slate-100 lg:px-4">

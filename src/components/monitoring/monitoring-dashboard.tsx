@@ -1,308 +1,126 @@
-'use client';
+"use client";
 
-/**
- * Monitoring Dashboard Component
- * UI untuk monitoring system health dan metrics
- */
+import { Activity, AlertCircle, Bot, Database, Layers3, RefreshCw, Timer, Zap } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MetricCard } from "@/components/ui/metric-card";
+import { EmptyPanel, PageHeader, PageStack } from "@/components/ui/page";
+import type { HealthCheckResponse } from "@/lib/health-check";
+import { formatDateTime, humanizeEnum } from "@/lib/utils";
 
-import React, { useEffect, useState } from 'react';
-import { HealthCheckResponse } from '@/lib/health-check';
-import { Activity, Database, Zap, AlertCircle, CheckCircle, Clock, Bot, Layers3, Timer, MemoryStick } from 'lucide-react';
-
-type AiSystemMetrics = {
-  healthStatus: 'HEALTHY' | 'DEGRADED' | 'UNHEALTHY';
-  provider: string;
+type AiMetrics = {
+  healthStatus: "HEALTHY" | "DEGRADED" | "UNHEALTHY";
   model: string;
   latestRunStatus?: string | null;
-  queue: { pending: number; processing: number; completed: number; failed: number };
+  queue: { pending: number; processing: number; completed: number; failed: number; completedLast24Hours: number; failedLast24Hours: number };
   inference: { avgDurationMs: number };
   cache: { totalEntries: number; latestRunHitCount: number; latestRunMissCount: number };
-  runtime: {
-    reachable: boolean;
-    responseTimeMs: number;
-    loadedModels: Array<{ name: string; sizeBytes: number; sizeVramBytes: number; expiresAt?: string }>;
-  };
+  runtime: { reachable: boolean; responseTimeMs: number; loadedModels: Array<{ name: string }> };
 };
 
-interface MonitoringMetrics {
-  health: HealthCheckResponse | null;
-  loading: boolean;
-  error: string | null;
-  lastUpdate: Date | null;
-}
+const healthChecks = [
+  { key: "database", label: "Database", icon: Database },
+  { key: "api", label: "API ASCIT", icon: Activity },
+  { key: "cache", label: "Cache aplikasi", icon: Zap }
+] as const;
 
 export function MonitoringDashboard() {
-  const [aiMetrics, setAiMetrics] = useState<AiSystemMetrics | null>(null);
-  const [metrics, setMetrics] = useState<MonitoringMetrics>({
-    health: null,
-    loading: true,
-    error: null,
-    lastUpdate: null,
-  });
+  const [health, setHealth] = useState<HealthCheckResponse | null>(null);
+  const [ai, setAi] = useState<AiMetrics | null>(null);
+  const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchHealth = async () => {
-      try {
-        const [response, systemResponse] = await Promise.all([
-          fetch('/api/health', { cache: 'no-store' }),
-          fetch('/api/system/health', { cache: 'no-store' })
-        ]);
-        const data = await response.json();
-        if (systemResponse.ok) {
-          const systemData = await systemResponse.json();
-          setAiMetrics(systemData.aiMetrics || null);
-        }
-        setMetrics({
-          health: data,
-          loading: false,
-          error: null,
-          lastUpdate: new Date(),
-        });
-      } catch (error) {
-        setMetrics((prev) => ({
-          ...prev,
-          loading: false,
-          error: (error as Error).message,
-        }));
-      }
-    };
-
-    // Initial fetch
-    fetchHealth();
-
-    // Refresh every 30 seconds
-    const interval = setInterval(fetchHealth, 30 * 1000);
-    return () => clearInterval(interval);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    const options = { cache: "no-store" as const, signal: AbortSignal.timeout(9000) };
+    const [healthResult, systemResult] = await Promise.allSettled([
+      fetch("/api/health", options).then((response) => response.json()),
+      fetch("/api/system/health", options).then(async (response) => response.ok ? response.json() : null)
+    ]);
+    setHealth(healthResult.status === "fulfilled" ? healthResult.value : null);
+    setAi(systemResult.status === "fulfilled" ? systemResult.value?.aiMetrics || null : null);
+    setLastUpdate(new Date());
+    setLoading(false);
   }, []);
 
-  if (metrics.loading) {
-    return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center">
-          <div className="mb-4 animate-spin">
-            <Activity className="w-8 h-8 text-blue-500 mx-auto" />
-          </div>
-          <p className="text-gray-600">Loading monitoring data...</p>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    void refresh();
+    const interval = setInterval(refresh, 30_000);
+    return () => clearInterval(interval);
+  }, [refresh]);
 
-  const health = metrics.health;
-  if (!health) {
-    return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center text-red-600">
-          <AlertCircle className="w-8 h-8 mx-auto mb-4" />
-          <p>{metrics.error || 'Failed to load monitoring data'}</p>
-        </div>
-      </div>
-    );
-  }
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'ok':
-      case 'healthy':
-        return 'bg-green-100 text-green-800';
-      case 'degraded':
-        return 'bg-yellow-100 text-yellow-800';
-      case 'error':
-      case 'unhealthy':
-        return 'bg-red-100 text-red-800';
-      default:
-        return 'bg-gray-100 text-gray-800';
-    }
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'ok':
-      case 'healthy':
-        return <CheckCircle className="w-5 h-5 text-green-600" />;
-      case 'degraded':
-        return <AlertCircle className="w-5 h-5 text-yellow-600" />;
-      default:
-        return <AlertCircle className="w-5 h-5 text-red-600" />;
-    }
-  };
-
-  const formatUptime = (ms: number) => {
-    const seconds = Math.floor(ms / 1000);
-    const minutes = Math.floor(seconds / 60);
-    const hours = Math.floor(minutes / 60);
-    const days = Math.floor(hours / 24);
-
-    if (days > 0) return `${days}d ${hours % 24}h`;
-    if (hours > 0) return `${hours}h ${minutes % 60}m`;
-    if (minutes > 0) return `${minutes}m ${seconds % 60}s`;
-    return `${seconds}s`;
-  };
+  const connectionTone = !ai?.runtime.reachable ? "danger" : "success";
+  const recentTone = ai?.queue.failedLast24Hours ? "warning" : "info";
 
   return (
-    <div className="min-h-screen bg-gray-50 p-8">
-      <div className="max-w-6xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">System Monitoring Dashboard</h1>
-          <p className="text-gray-600 mt-2">Real-time system health and performance metrics</p>
-        </div>
+    <PageStack>
+      <PageHeader
+        eyebrow="Monitoring"
+        title="Status Sistem"
+        description="Koneksi Ollama, aktivitas antrean AI, dan kesehatan layanan ASCIT."
+        actions={
+          <Button type="button" variant="outline" onClick={() => void refresh()} disabled={loading}>
+            <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+            Perbarui
+          </Button>
+        }
+      />
 
-        {/* Overall Status */}
-        <div className={`rounded-lg p-6 mb-8 ${getStatusColor(health.status)}`}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {getStatusIcon(health.status)}
-              <div>
-                <p className="text-sm font-semibold opacity-75">Overall Status</p>
-                <p className="text-2xl font-bold capitalize">{health.status}</p>
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="text-sm opacity-75">Uptime</p>
-              <p className="text-xl font-semibold">{formatUptime(health.uptime)}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Health Checks Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          {/* Database Check */}
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-start justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <Database className="w-6 h-6 text-blue-500" />
-                <h2 className="text-lg font-semibold">Database</h2>
-              </div>
-              {getStatusIcon(health.checks.database.status)}
-            </div>
-            <p className={`px-3 py-1 rounded-full text-sm inline-block mb-3 ${getStatusColor(health.checks.database.status)}`}>
-              {health.checks.database.status}
-            </p>
-            <p className="text-gray-600 text-sm mb-2">{health.checks.database.message}</p>
-            <p className="text-gray-500 text-xs">
-              Response time: {health.checks.database.responseTime.toFixed(2)}ms
+      <Card>
+        <CardHeader className="flex-col items-start gap-3 sm:flex-row sm:items-center">
+          <div className="min-w-0">
+            <CardTitle className="flex items-center gap-2"><Bot className="h-4 w-4 text-emerald-700" /> Ollama & Antrean AI</CardTitle>
+            <p className="mt-1 text-sm text-slate-600">
+              {ai ? `${ai.model} · Analisis terakhir ${humanizeEnum(ai.latestRunStatus)}` : "Status mesin AI"}
             </p>
           </div>
-
-          {/* Cache Check */}
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-start justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <Zap className="w-6 h-6 text-purple-500" />
-                <h2 className="text-lg font-semibold">Cache</h2>
-              </div>
-              {getStatusIcon(health.checks.cache.status)}
+          {ai && <Badge tone={connectionTone}>{ai.runtime.reachable ? "Ollama terhubung" : "Ollama tidak terhubung"}</Badge>}
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          {ai ? <>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <MetricCard icon={Bot} label="Respons Ollama" value={ai.runtime.reachable ? `${ai.runtime.responseTimeMs} ms` : "Tidak tersedia"} tone={connectionTone} compact hint={ai.runtime.loadedModels[0]?.name ? `Model dimuat: ${ai.runtime.loadedModels.map((model) => model.name).join(", ")}` : "Belum ada model yang dimuat"} layout="horizontal" />
+              <MetricCard icon={Layers3} label="Antrean aktif" value={ai.queue.pending + ai.queue.processing} hint={`${ai.queue.processing} diproses · ${ai.queue.pending} menunggu`} layout="horizontal" />
+              <MetricCard icon={AlertCircle} label="Gagal dalam 24 jam" value={ai.queue.failedLast24Hours} tone={recentTone} hint={`${ai.queue.completedLast24Hours} selesai dalam 24 jam`} layout="horizontal" />
+              <MetricCard icon={Timer} label="Rata-rata inferensi" value={ai.inference.avgDurationMs ? `${(ai.inference.avgDurationMs / 1000).toFixed(1)} dtk` : "Belum terukur"} compact hint="Dari maksimal 100 pekerjaan selesai terakhir" layout="horizontal" />
             </div>
-            <p className={`px-3 py-1 rounded-full text-sm inline-block mb-3 ${getStatusColor(health.checks.cache.status)}`}>
-              {health.checks.cache.status}
-            </p>
-            <p className="text-gray-600 text-sm mb-2">{health.checks.cache.message}</p>
-            <p className="text-gray-500 text-xs">
-              Response time: {health.checks.cache.responseTime.toFixed(2)}ms
-            </p>
-          </div>
-
-          {/* API Check */}
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-start justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <Activity className="w-6 h-6 text-green-500" />
-                <h2 className="text-lg font-semibold">API</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 text-sm">
+              <div className="grid gap-1 text-slate-600">
+                <p>Riwayat seluruh waktu · {ai.queue.completed} selesai · {ai.queue.failed} gagal</p>
+                <p>Cache · {ai.cache.totalEntries} entri · {ai.cache.latestRunHitCount} hit dan {ai.cache.latestRunMissCount} miss pada analisis terakhir</p>
               </div>
-              {getStatusIcon(health.checks.api.status)}
+              <Link className="font-semibold text-emerald-700 hover:underline" href="/recommendations?tab=analisis">Buka Dashboard Analisis AI</Link>
             </div>
-            <p className={`px-3 py-1 rounded-full text-sm inline-block mb-3 ${getStatusColor(health.checks.api.status)}`}>
-              {health.checks.api.status}
-            </p>
-            <p className="text-gray-600 text-sm mb-2">{health.checks.api.message}</p>
-            <p className="text-gray-500 text-xs">
-              Response time: {health.checks.api.responseTime.toFixed(2)}ms
-            </p>
-          </div>
-        </div>
+          </> : <EmptyPanel title={loading ? "Memuat status Ollama" : "Status Ollama belum tersedia"} />}
+        </CardContent>
+      </Card>
 
-        {/* Cache Metrics */}
-        {health.metrics?.cacheStats && (
-          <div className="bg-white rounded-lg shadow p-6 mb-8">
-            <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <Zap className="w-5 h-5" />
-              Cache Metrics
-            </h2>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="border-l-4 border-purple-500 pl-4">
-                <p className="text-gray-600 text-sm">Cache Entries</p>
-                <p className="text-2xl font-bold">{health.metrics.cacheStats.size}</p>
-              </div>
-              <div className="border-l-4 border-blue-500 pl-4">
-                <p className="text-gray-600 text-sm">Cache Hits</p>
-                <p className="text-2xl font-bold">{health.metrics.cacheStats.hits}</p>
-              </div>
-              <div className="border-l-4 border-orange-500 pl-4">
-                <p className="text-gray-600 text-sm">Cache Misses</p>
-                <p className="text-2xl font-bold">{health.metrics.cacheStats.misses}</p>
-              </div>
-              <div className="border-l-4 border-green-500 pl-4">
-                <p className="text-gray-600 text-sm">Hit Rate</p>
-                <p className="text-2xl font-bold">{health.metrics.cacheStats.hitRate}</p>
-              </div>
-            </div>
+      <Card>
+        <CardHeader className="flex-col items-start gap-2 sm:flex-row sm:items-center">
+          <div>
+            <CardTitle>Layanan ASCIT</CardTitle>
+            {lastUpdate && <p className="mt-1 text-sm text-slate-600">Pemeriksaan terakhir {formatDateTime(lastUpdate)} · diperbarui setiap 30 detik</p>}
           </div>
-        )}
-
-        {aiMetrics ? (
-          <div className="mb-8 overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-sm">
-            <div className="flex flex-col gap-2 border-b border-slate-100 bg-slate-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <Bot className="h-5 w-5 text-emerald-700" />
-                <div>
-                  <h2 className="font-bold text-slate-900">Runtime AI & Antrean Ollama</h2>
-                  <p className="text-xs text-slate-500">{aiMetrics.model} · run terakhir {aiMetrics.latestRunStatus || '-'}</p>
-                </div>
-              </div>
-              <span className={`inline-flex w-fit rounded-full px-3 py-1 text-xs font-bold ${aiMetrics.runtime.reachable ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}>
-                {aiMetrics.runtime.reachable ? `Ollama aktif · ${aiMetrics.runtime.responseTimeMs}ms` : 'Ollama tidak terhubung'}
-              </span>
+          {health && <Badge tone={health.status === "healthy" ? "success" : health.status === "degraded" ? "warning" : "danger"}>
+            {health.status === "healthy" ? "Sehat" : health.status === "degraded" ? "Perlu perhatian" : "Terganggu"}
+          </Badge>}
+        </CardHeader>
+        <CardContent>
+          {health?.checks ? (
+            <div className="grid gap-3 md:grid-cols-3">
+              {healthChecks.map(({ key, label, icon }) => {
+                const check = health.checks[key];
+                const good = check.status === "ok";
+                return <MetricCard key={key} icon={icon} label={label} tone={good ? "success" : "warning"} value={good ? "Berfungsi" : humanizeEnum(check.status)} hint={`${check.message} · ${check.responseTime.toFixed(1)} ms`} compact layout="horizontal" />;
+              })}
             </div>
-            <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-              <AiRuntimeCard icon={Layers3} label="Antrean" value={`${aiMetrics.queue.processing} proses · ${aiMetrics.queue.pending} tunggu`} hint={`${aiMetrics.queue.completed} selesai · ${aiMetrics.queue.failed} gagal`} />
-              <AiRuntimeCard icon={Timer} label="Rata-rata inferensi" value={formatDuration(aiMetrics.inference.avgDurationMs)} hint="Berdasarkan 100 pekerjaan terakhir" />
-              <AiRuntimeCard icon={Zap} label="Cache AI" value={`${aiMetrics.cache.totalEntries} entri`} hint={`Run terakhir: ${aiMetrics.cache.latestRunHitCount} hit · ${aiMetrics.cache.latestRunMissCount} miss`} />
-              <AiRuntimeCard icon={MemoryStick} label="Model aktif" value={aiMetrics.runtime.loadedModels[0]?.name || 'Belum dimuat'} hint={aiMetrics.runtime.loadedModels.length ? `${formatBytes(aiMetrics.runtime.loadedModels.reduce((sum, model) => sum + model.sizeBytes, 0))} di memori` : 'Dimuat otomatis saat diperlukan'} />
-            </div>
-          </div>
-        ) : null}
-
-        {/* Footer */}
-        <div className="flex items-center justify-between text-sm text-gray-500">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4" />
-            <span>Last updated: {metrics.lastUpdate?.toLocaleTimeString()}</span>
-          </div>
-          <p>Auto-refresh every 30 seconds</p>
-        </div>
-      </div>
-    </div>
+          ) : <EmptyPanel title={loading ? "Memuat status layanan" : "Status layanan belum tersedia"} />}
+          {health?.metrics?.cacheStats && <p className="mt-3 text-sm text-slate-600">Cache aplikasi · {health.metrics.cacheStats.size} entri · {health.metrics.cacheStats.hits} hit · {health.metrics.cacheStats.misses} miss · rasio hit {health.metrics.cacheStats.hitRate}</p>}
+        </CardContent>
+      </Card>
+    </PageStack>
   );
-}
-
-function AiRuntimeCard({ icon: Icon, label, value, hint }: { icon: typeof Bot; label: string; value: string; hint: string }) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
-      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-400"><Icon className="h-4 w-4 text-emerald-700" />{label}</div>
-      <div className="mt-2 break-words text-lg font-black text-slate-900">{value}</div>
-      <div className="mt-1 text-xs text-slate-500">{hint}</div>
-    </div>
-  );
-}
-
-function formatDuration(milliseconds: number) {
-  if (!milliseconds) return 'Belum terukur';
-  const seconds = Math.round(milliseconds / 1000);
-  return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
-}
-
-function formatBytes(bytes: number) {
-  if (!bytes) return '0 MB';
-  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }

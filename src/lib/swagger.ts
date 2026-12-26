@@ -3,12 +3,14 @@
  * Dokumentasi API lengkap untuk semua endpoints
  */
 
+import { systemBrand } from "@/lib/branding";
+
 export const apiDocumentation = {
   openapi: "3.0.0",
   info: {
     title: "ASCIT - Asset Care Information Technology System API",
     description: "API untuk manajemen aset IT di RS Awal Bros Panam dengan AI Decision Support",
-    version: "1.1.0",
+    version: systemBrand.version,
     contact: {
       name: "IT Department",
       email: "it@awalbrosmedia.id",

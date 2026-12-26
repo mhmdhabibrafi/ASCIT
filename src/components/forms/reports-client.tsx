@@ -5,15 +5,19 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Select } from "@/components/ui/form";
+import { Field, Input, Select } from "@/components/ui/form";
 import { EmptyPanel, PageHeader, PageStack } from "@/components/ui/page";
 import { MetricCard } from "@/components/ui/metric-card";
+import { ReportExportButton } from "@/components/ui/export-preview";
 import { hospitalBrand, systemBrand } from "@/lib/branding";
+import { formatPreventiveDate, preventiveCategoryNames, preventiveCoverageLabels } from "@/lib/preventive-coverage";
 import { humanizeEnum } from "@/lib/utils";
 
 const reportTypes = [
   ["assets", "Laporan seluruh aset"],
-  ["maintenance", "Laporan maintenance"],
+  ["services", "Laporan maintenance"],
+  ["preventive-coverage", "Laporan Preventive Maintenance"],
+  ["preventive", "Rekap preventive bulanan"],
   ["mutations", "Laporan mutasi"],
   ["ai", "Laporan AI Decision Support"]
 ];
@@ -171,7 +175,14 @@ function buildPrintDocument({
 export function ReportsClient() {
   const [master, setMaster] = useState<any>(null);
   const [report, setReport] = useState<any>({ rows: [], columns: [] });
-  const [filters, setFilters] = useState({ type: "assets", unitId: "", categoryId: "", segmentId: "", conditionStatus: "" });
+  const [filters, setFilters] = useState(() => {
+    const year = String(new Date().getFullYear());
+    return {
+      type: "assets", year, unitId: "", categoryId: "", segmentId: "", conditionStatus: "",
+      startDate: `${year}-01-01`, endDate: `${year}-12-31`, coverageStatus: ""
+    };
+  });
+  const [appliedFilters, setAppliedFilters] = useState(filters);
   const [loading, setLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(10);
 
@@ -179,10 +190,16 @@ export function ReportsClient() {
     setLoading(true);
     setVisibleCount(10);
     const query = new URLSearchParams(filters);
-    const [reportRes, masterRes] = await Promise.all([fetch(`/api/reports?${query}`), fetch("/api/master-data")]);
-    setReport(await reportRes.json());
-    setMaster(await masterRes.json());
-    setLoading(false);
+    try {
+      const [reportRes, masterRes] = await Promise.all([fetch(`/api/reports?${query}`), fetch("/api/master-data")]);
+      setReport(await reportRes.json());
+      if (reportRes.ok) setAppliedFilters(filters);
+      setMaster(await masterRes.json());
+    } catch {
+      setReport({ error: "Gagal memuat laporan. Silakan coba lagi." });
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -194,20 +211,25 @@ export function ReportsClient() {
     setVisibleCount(10);
   }, [filters]);
 
-  function exportCsv() {
-    window.location.href = `/api/reports?${new URLSearchParams({ ...filters, format: "csv" })}`;
-  }
-
-  const reportLabel = reportTypes.find(([value]) => value === filters.type)?.[1] || "Laporan";
+  const reportLabel = `${reportTypes.find(([value]) => value === appliedFilters.type)?.[1] || "Laporan"}${appliedFilters.type === "preventive" ? ` ${appliedFilters.year}` : ""}`;
+  const isCoverageDraft = filters.type === "preventive-coverage";
+  const isCoverageReport = appliedFilters.type === "preventive-coverage";
+  const coveragePeriod = isCoverageReport
+    ? `${formatPreventiveDate(appliedFilters.startDate)} – ${formatPreventiveDate(appliedFilters.endDate)}`
+    : "";
   const rows = report.rows || [];
   const columns = report.columns || [];
+  const completedCount = isCoverageReport ? rows.filter((row: { status: string }) => row.status === preventiveCoverageLabels.completed).length : 0;
+  const categories = isCoverageDraft
+    ? master?.categories?.filter((category: { name: string }) => preventiveCategoryNames.includes(category.name.toLowerCase()))
+    : master?.categories;
   const summary = useMemo(() => {
-    const unit = master?.units?.find((item: any) => item.id === filters.unitId)?.name || "Semua unit";
-    const category = master?.categories?.find((item: any) => item.id === filters.categoryId)?.name || "Semua kategori";
-    const segment = master?.segments?.find((item: any) => item.id === filters.segmentId)?.name || "Semua segmen";
-    const condition = filters.conditionStatus ? humanizeEnum(filters.conditionStatus) : "Semua kondisi";
+    const unit = master?.units?.find((item: any) => item.id === appliedFilters.unitId)?.name || "Semua unit";
+    const category = master?.categories?.find((item: any) => item.id === appliedFilters.categoryId)?.name || "Semua kategori";
+    const segment = master?.segments?.find((item: any) => item.id === appliedFilters.segmentId)?.name || "Semua segmen";
+    const condition = appliedFilters.conditionStatus ? humanizeEnum(appliedFilters.conditionStatus) : "Semua kondisi";
     return { unit, category, segment, condition };
-  }, [filters, master]);
+  }, [appliedFilters, master]);
 
   function printReport() {
     const popup = window.open("", "_blank", "width=1120,height=760");
@@ -216,7 +238,7 @@ export function ReportsClient() {
       return;
     }
 
-    popup.document.write(buildPrintDocument({ reportLabel, summary, rows, columns }));
+    popup.document.write(buildPrintDocument({ reportLabel: coveragePeriod ? `${reportLabel} (${coveragePeriod})` : reportLabel, summary, rows, columns }));
     popup.document.close();
     popup.focus();
     const triggerPrint = () => window.setTimeout(() => popup.print(), 350);
@@ -232,11 +254,16 @@ export function ReportsClient() {
         description="Buka ringkasan aset, maintenance, mutasi, dan AI Decision Support dalam format yang mudah dibaca untuk evaluasi monitoring."
         actions={
           <>
-            <Button type="button" variant="outline" onClick={exportCsv}>
+            <ReportExportButton
+              title={`${reportLabel} CSV`}
+              previewUrl={`/api/reports?${new URLSearchParams(appliedFilters)}`}
+              downloadUrl={`/api/reports?${new URLSearchParams({ ...appliedFilters, format: "csv" })}`}
+              disabled={loading || Boolean(report.error)}
+            >
               <Download className="h-4 w-4" />
               CSV
-            </Button>
-            <Button type="button" variant="outline" onClick={printReport}>
+            </ReportExportButton>
+            <Button type="button" variant="outline" onClick={printReport} disabled={loading || Boolean(report.error)}>
               <Printer className="h-4 w-4" />
               Print
             </Button>
@@ -251,10 +278,14 @@ export function ReportsClient() {
             Filter Laporan
           </CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-5">
+        <CardContent>
+          <form className="grid gap-5" onSubmit={(event) => { event.preventDefault(); void load(); }}>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <Field label="Jenis laporan">
-              <Select value={filters.type} onChange={(event) => setFilters((prev) => ({ ...prev, type: event.target.value }))}>
+              <Select value={filters.type} onChange={(event) => {
+                const type = event.target.value;
+                setFilters((prev) => ({ ...prev, type, categoryId: type === "preventive-coverage" ? "" : prev.categoryId }));
+              }}>
                 {reportTypes.map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
@@ -262,6 +293,24 @@ export function ReportsClient() {
                 ))}
               </Select>
             </Field>
+            {filters.type === "preventive" ? <Field label="Tahun preventive">
+              <Input type="number" min="2000" max="2100" value={filters.year} onChange={(event) => setFilters((prev) => ({ ...prev, year: event.target.value }))} />
+            </Field> : null}
+            {isCoverageDraft && <>
+              <Field label="Tanggal Mulai">
+                <Input type="date" required max={filters.endDate || undefined} value={filters.startDate} onChange={(event) => setFilters((prev) => ({ ...prev, startDate: event.target.value }))} />
+              </Field>
+              <Field label="Tanggal Akhir">
+                <Input type="date" required min={filters.startDate || undefined} value={filters.endDate} onChange={(event) => setFilters((prev) => ({ ...prev, endDate: event.target.value }))} />
+              </Field>
+              <Field label="Status Preventive">
+                <Select value={filters.coverageStatus} onChange={(event) => setFilters((prev) => ({ ...prev, coverageStatus: event.target.value }))}>
+                  <option value="">Semua status</option>
+                  <option value="completed">{preventiveCoverageLabels.completed}</option>
+                  <option value="pending">{preventiveCoverageLabels.pending}</option>
+                </Select>
+              </Field>
+            </>}
             <Field label="Unit">
               <Select value={filters.unitId} onChange={(event) => setFilters((prev) => ({ ...prev, unitId: event.target.value }))}>
                 <option value="">Semua unit</option>
@@ -275,7 +324,7 @@ export function ReportsClient() {
             <Field label="Kategori">
               <Select value={filters.categoryId} onChange={(event) => setFilters((prev) => ({ ...prev, categoryId: event.target.value }))}>
                 <option value="">Semua kategori</option>
-                {master?.categories?.map((category: any) => (
+                {categories?.map((category: { id: string; name: string }) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
                   </option>
@@ -304,18 +353,26 @@ export function ReportsClient() {
             </Field>
           </div>
           <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-end">
-            <Button type="button" className="w-full sm:w-auto sm:min-w-[180px]" onClick={load}>
+            <Button type="submit" className="w-full sm:w-auto sm:min-w-[180px]" disabled={loading}>
               <Search className="h-4 w-4" />
               Tampilkan
             </Button>
           </div>
+          </form>
         </CardContent>
       </Card>
 
       <section className="grid gap-4 sm:grid-cols-3">
+        {isCoverageReport ? <>
+          <MetricCard icon={FileText} label="Total Aset" value={rows.length} layout="horizontal" />
+          <MetricCard icon={FileText} label={preventiveCoverageLabels.completed} value={completedCount} tone="success" layout="horizontal" />
+          <MetricCard icon={FileText} label={preventiveCoverageLabels.pending} value={rows.length - completedCount} tone="warning" layout="horizontal" />
+        </> : <>
         <MetricCard icon={FileText} label="Jenis Laporan" value={reportLabel} compact layout="horizontal" />
         <MetricCard icon={FileText} label="Filter Unit" value={summary.unit} compact layout="horizontal" />
         <MetricCard icon={FileText} label="Total Baris" value={rows.length} layout="horizontal" />
+        {appliedFilters.type === "preventive" ? <MetricCard icon={FileText} label="Selesai" value={rows.reduce((sum: number, row: any) => sum + Number(row.selesai || 0), 0)} layout="horizontal" /> : null}
+        </>}
       </section>
 
       <Card>
@@ -323,12 +380,14 @@ export function ReportsClient() {
           <div>
             <CardTitle>{reportLabel}</CardTitle>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{summary.unit} / {summary.category} / {summary.condition}</p>
+            {coveragePeriod && <p className="text-sm text-muted-foreground">Periode {coveragePeriod}</p>}
           </div>
           <Badge tone="info">{columns.length} kolom</Badge>
         </CardHeader>
         <CardContent className="grid gap-3">
           {loading ? <EmptyPanel title="Memuat laporan" description="Data laporan sedang dihitung dari database." /> : null}
-          {!loading && !rows.length ? <EmptyPanel title="Tidak ada data laporan" description="Ubah filter atau tambah data operasional terlebih dahulu." /> : null}
+          {!loading && report.error ? <EmptyPanel title="Laporan tidak dapat dimuat" description={report.error} /> : null}
+          {!loading && !report.error && !rows.length ? <EmptyPanel title="Tidak ada data laporan" description="Ubah filter atau tambah data operasional terlebih dahulu." /> : null}
           {!loading && rows.length > 0 && (
             <>
               <div className="grid gap-3">

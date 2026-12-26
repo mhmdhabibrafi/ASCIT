@@ -22,11 +22,7 @@ const modelMap = {
 
 const activeUserSelect = {
   id: true,
-  email: true,
   name: true,
-  roleId: true,
-  role: true,
-  isActive: true
 } as const;
 
 export async function GET() {
@@ -35,7 +31,7 @@ export async function GET() {
 
   try {
     const [roles, users, units, rooms, categories, segments, brands, vendors, technicians, operatingSystems] = await Promise.all([
-      prisma.role.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { users: true } } } }),
+      hasSessionPermission(session, Permission.USER_READ) ? prisma.role.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { users: true } } } }) : Promise.resolve([]),
       prisma.user.findMany({ where: { isActive: true }, select: activeUserSelect, orderBy: { name: "asc" } }),
       prisma.unit.findMany({ include: { _count: { select: { rooms: true, assets: true } } }, orderBy: { name: "asc" } }),
       prisma.room.findMany({ include: { unit: true, _count: { select: { assets: true } } }, orderBy: { name: "asc" } }),
@@ -49,7 +45,7 @@ export async function GET() {
 
     return NextResponse.json({
       roles: roles.map((role) => ({ ...role, permissions: normalizePermissions(role.permissions, role.name) })),
-      permissionGroups: PERMISSION_GROUPS,
+      permissionGroups: hasSessionPermission(session, Permission.USER_READ) ? PERMISSION_GROUPS : [],
       users,
       units,
       rooms,

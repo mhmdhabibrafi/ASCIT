@@ -73,9 +73,9 @@ flowchart TD
 | :--- | :--- |
 | 📊 **Executive Dashboard** | Statistik real-time total aset, klasifikasi status kondisi (Baik, Rusak Ringan, Rusak Berat, Layak Ganti), metrik pengeluaran servis, dan grafik distribusi per unit. |
 | 🖥️ **Manajemen Aset IT & Vendor** | Inventarisasi lengkap perangkat (PC, Laptop, Server, Switch, Printer, CCTV, UPS, Kiosk). Pemisahan data aset internal rumah sakit dan aset vendor sewa. |
-| 🏷️ **QR Code Auto-Generator** | Setiap aset otomatis memiliki kode QR unik terenkripsi untuk pencetakan label fisik, memudahkan audit inventaris dan inventarisasi cepat di lapangan. |
+| 🏷️ **QR Code Auto-Generator** | Setiap aset otomatis memiliki kode QR untuk pencetakan label fisik. Halaman tanpa login hanya menampilkan identitas dasar aset; detail internal memerlukan login. |
 | 🔄 **Pelacakan Mutasi Terpusat** | Rekam jejak mutasi antar-unit, antar-ruangan, dan serah terima penanggung jawab aset dengan histori kronologis yang transparan. |
-| 🛠️ **Service Records & Maintenance** | Dokumentasi perawatan preventif berkala dan perbaikan korektif, pencatatan suku cadang pengganti (*spare parts*), teknisi, dan estimasi biaya perbaikan. |
+| 🛠️ **Service Records & Maintenance** | Pilih aset berdasarkan ruangan atau kode, lihat riwayat preventive dari daftar aset, dan ekspor laporan cakupan Komputer PC, Printer, dan Laptop per periode. |
 | 🤖 **AI Decision Support** | Analisis beban kerja dan siklus pakai perangkat IT untuk memberikan rekomendasi otomatis: *Upgrade RAM/SSD*, *Maintenance Berkala*, atau *Prioritas Penggantian*. |
 | 🌐 **Monitoring IP & Jaringan** | Pemetaan alokasi alamat IP jaringan static/DHCP per subnet, audit duplikasi IP (*IP collision detection*), dan monitoring ketersediaan host. |
 | 🛡️ **Role-Based Access & Audit Trail** | Pembagian hak akses granular (*Super Admin*, *Admin IT*, *Staff IT*, *Kepala IT*, *Manajemen*) serta pencatatan seluruh mutasi data ke dalam log audit tak terhapus. |
@@ -158,7 +158,7 @@ ASCIT dilengkapi dengan script otomasi `local.mjs` yang dapat mengelola database
 
 4. **Inisialisasi Database & Seeding**:
    ```bash
-   npm run db:setup
+   npm run db:setup -- --demo
    ```
 
 5. **Mulai Dev Server**:
@@ -174,20 +174,28 @@ ASCIT dilengkapi dengan script otomasi `local.mjs` yang dapat mengelola database
 Untuk deployment menggunakan container Docker pada Ubuntu Server:
 
 1. Baca panduan langkah demi langkah pada **[INSTALL-DOCKER-UBUNTU.md](./INSTALL-DOCKER-UBUNTU.md)**.
-2. Jalankan container:
+2. Untuk database Docker baru, siapkan skema sebelum menjalankan aplikasi:
+   ```bash
+   docker compose up -d ascit-db
+   docker compose build ascit-app
+   docker compose run --rm --no-deps ascit-app npx prisma migrate deploy
+   ```
+3. Jalankan container:
    ```bash
    docker compose up -d --build
    ```
-3. Cek status:
+4. Cek status:
    ```bash
    docker compose ps
    ```
+
+**Database lama.** Backup SQL dan latih upgrade pada salinan. Jika tabel lama sudah cocok dengan skema awal tetapi migrasi `20261216000000_init` belum tercatat, ikuti [baseline Prisma](https://www.prisma.io/docs/orm/prisma-migrate/workflows/baselining) untuk menandai migrasi awal sebagai sudah diterapkan. Jika status mutasi `SELESAI` sudah ada dan skema akhir cocok, tandai juga `20261216010000_mutation_complete_status` bila belum tercatat. Setelah riwayat cocok, jalankan `npx prisma migrate deploy`. Pertahankan data lama dengan migrasi dan gunakan seed hanya untuk database baru.
 
 ---
 
 ## 🔑 Akun Demo Pengujian (Data Sintetis / Dummy)
 
-Saat database di-*seed* menggunakan script seeding (`prisma/seed.ts`), sistem menyiapkan akun dummy berikut untuk keperluan evaluasi lokal:
+Saat database baru di-*seed* dengan `npm run db:setup -- --demo`, sistem menyiapkan akun dummy berikut untuk keperluan evaluasi lokal. Menjalankan setup atau server lagi tidak mengulang seed dan tidak menghapus data yang sudah ada. Tanpa `--demo`, isi seluruh `SEED_*_PASSWORD` dengan password kuat sebelum setup pertama.
 
 | Role | Username / Email | Password Default | Hak Akses |
 | :--- | :--- | :--- | :--- |

@@ -13,13 +13,13 @@ import { EmptyPanel, PageHeader, PageStack } from "@/components/ui/page";
 import { SearchBar, SearchFilter } from "@/components/ui/search-bar";
 import { MetricSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { formatDateTime, humanizeEnum } from "@/lib/utils";
+import { formatDate, humanizeEnum } from "@/lib/utils";
 
 const emptyForm = {
   assetId: "",
   type: "PREVENTIVE",
   status: "TERJADWAL",
-  scheduledDate: new Date().toISOString().slice(0, 10),
+  scheduledDate: todayLocal(),
   completedDate: "",
   technicianName: "",
   symptoms: "",
@@ -29,6 +29,11 @@ const emptyForm = {
   notes: ""
 };
 
+function todayLocal() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
 export function ServiceRecordsClient() {
   const toast = useToast();
   const { data: session } = useSession();
@@ -36,25 +41,48 @@ export function ServiceRecordsClient() {
   const canUpdate = session?.user?.permissions?.includes("maintenance:update");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [assetSearch, setAssetSearch] = useState("");
+  const [assetRoomId, setAssetRoomId] = useState("");
   const [rows, setRows] = useState<any[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
+  const [assetLoadError, setAssetLoadError] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [unitFilter, setUnitFilter] = useState("");
+  const [roomFilter, setRoomFilter] = useState("");
   const [visibleCount, setVisibleCount] = useState(10);
+  const editingRecord = rows.find((row) => row.id === editingId);
+  const sameStatus = editingRecord?.status === form.status;
+  const sameSchedule = (editingRecord?.scheduledDate?.slice(0, 10) || "") === form.scheduledDate;
+  const sameCompletion = (editingRecord?.completedDate?.slice(0, 10) || "") === form.completedDate;
+  const validateDates = !editingRecord || !sameStatus || !sameSchedule || !sameCompletion;
+  const legacyDateIssue = editingRecord && (
+    (editingRecord.status === "SELESAI") !== Boolean(editingRecord.completedDate) ||
+    (editingRecord.type === "PREVENTIVE" && !editingRecord.scheduledDate) ||
+    (editingRecord.completedDate && editingRecord.scheduledDate && editingRecord.completedDate < editingRecord.scheduledDate)
+  );
   const selectedAsset = assets.find((asset) => asset.id === form.assetId)
     || rows.find((row) => row.id === editingId)?.asset;
   const matchingAssets = assets.filter((asset) =>
-    asset.assetCode.toLowerCase().includes(assetSearch.trim().toLowerCase())
+    (!assetRoomId || asset.roomId === assetRoomId) &&
+    `${asset.assetCode} ${asset.assetName}`.toLowerCase().includes(assetSearch.trim().toLowerCase())
+  );
+  const assetRooms = locationOptions(assets, "room");
+  const recordAssets = rows.map((row) => row.asset);
+  const recordUnits = locationOptions(recordAssets, "unit");
+  const recordRooms = locationOptions(
+    recordAssets.filter((asset) => !unitFilter || asset?.unitId === unitFilter), "room"
   );
 
   function openForm(row?: any) {
     setEditingId(row?.id || null);
     setAssetSearch("");
+    setAssetRoomId("");
     setForm(row ? {
       assetId: row.assetId,
       type: row.type,
@@ -67,25 +95,28 @@ export function ServiceRecordsClient() {
       replacedComponents: row.replacedComponents || "",
       cost: String(row.cost ?? 0),
       notes: row.notes || ""
-    } : { ...emptyForm, scheduledDate: new Date().toISOString().slice(0, 10) });
+    } : { ...emptyForm, scheduledDate: todayLocal() });
     setShowForm(true);
   }
 
   async function load() {
     setLoading(true);
+    setLoadError(null);
     setVisibleCount(10);
     try {
-      const [serviceRes, assetRes] = await Promise.all([fetch("/api/service-records"), fetch("/api/assets")]);
-      if (serviceRes.ok) {
-        const json = await serviceRes.json();
-        setRows(json.data || []);
-      }
-      if (assetRes.ok) {
+      const [serviceRes, assetRes] = await Promise.all([fetch("/api/service-records"), fetch("/api/assets?assetType=IT").catch(() => null)]);
+      if (!serviceRes.ok) throw new Error("Riwayat service belum dapat dimuat. Coba lagi.");
+      const json = await serviceRes.json();
+      setRows(json.data || []);
+      setAssetLoadError(!assetRes?.ok);
+      if (assetRes?.ok) {
         const json = await assetRes.json();
         setAssets(json.data || []);
+      } else {
+        setAssets([]);
       }
-    } catch {
-      toast.push("Gagal memuat data", "error");
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Gagal memuat data.");
     } finally {
       setLoading(false);
     }
@@ -106,7 +137,12 @@ export function ServiceRecordsClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
-          ...(editingId ? { id: editingId } : {}),
+          ...(editingId ? {
+            id: editingId,
+            status: sameStatus ? undefined : form.status,
+            scheduledDate: sameSchedule ? undefined : form.scheduledDate,
+            completedDate: sameCompletion ? undefined : form.completedDate
+          } : {}),
           cost: parseFloat(form.cost) || 0
         })
       });
@@ -139,6 +175,8 @@ export function ServiceRecordsClient() {
       .filter((row) => {
         if (typeFilter !== "ALL" && row.type !== typeFilter) return false;
         if (statusFilter !== "ALL" && row.status !== statusFilter) return false;
+        if (unitFilter && row.asset?.unitId !== unitFilter) return false;
+        if (roomFilter && row.asset?.roomId !== roomFilter) return false;
         return true;
       })
       .filter((row) => {
@@ -146,6 +184,8 @@ export function ServiceRecordsClient() {
         const text = [
           row.asset?.assetCode,
           row.asset?.assetName,
+          row.asset?.unit?.name,
+          row.asset?.room?.name,
           row.technicianName,
           row.symptoms,
           row.actionTaken,
@@ -154,7 +194,7 @@ export function ServiceRecordsClient() {
         return text.includes(keyword);
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [rows, search, typeFilter, statusFilter]);
+  }, [rows, search, typeFilter, statusFilter, unitFilter, roomFilter]);
 
   return (
     <PageStack>
@@ -163,7 +203,7 @@ export function ServiceRecordsClient() {
         title="Service Records"
         description="Kelola jadwal pemeliharaan berkala (Preventive) dan riwayat perbaikan kerusakan (Corrective) aset IT dalam satu tempat."
         actions={
-          canCreate ? <Button type="button" onClick={() => openForm()}>
+          canCreate ? <Button type="button" onClick={() => openForm()} disabled={loading}>
             <Plus className="h-4 w-4" />
             Tambah Record
           </Button> : null
@@ -185,23 +225,36 @@ export function ServiceRecordsClient() {
         <Modal title={editingId ? "Edit Service Record" : "Form Service Record"} onClose={() => setShowForm(false)}>
           <form onSubmit={submit} className="grid gap-4">
             <div className="grid gap-4 md:grid-cols-2">
+              {!editingId && <Field label="Pilih Ruangan">
+                <Select value={assetRoomId} onChange={(event) => {
+                  setAssetRoomId(event.target.value);
+                  setForm((prev) => ({ ...prev, assetId: "" }));
+                }}>
+                  <option value="">Semua ruangan</option>
+                  {assetRooms.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </Select>
+              </Field>}
               {!editingId && <Field label="Cari Kode Aset">
-                <Input placeholder="Ketik kode aset..." value={assetSearch} onChange={(event) => {
+                <Input placeholder="Ketik kode atau nama aset..." value={assetSearch} onChange={(event) => {
                   setAssetSearch(event.target.value);
                   setForm((prev) => ({ ...prev, assetId: "" }));
                 }} />
               </Field>}
-              <Field label="Kode Aset">
+              {assetLoadError && !editingId && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 md:col-span-2">
+                Daftar aset belum dapat dimuat.
+                <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}>Coba Lagi</Button>
+              </div>}
+              <div className={editingId ? undefined : "md:col-span-2"}><Field label="Kode Aset">
                 {editingId ? <Input value={selectedAsset?.assetCode || "-"} readOnly /> : (
-                <Select value={form.assetId} onChange={(event) => setForm((prev) => ({ ...prev, assetId: event.target.value }))} required>
-                  <option value="">{matchingAssets.length ? "Pilih kode aset" : "Kode aset tidak ditemukan"}</option>
+                <Select value={form.assetId} onChange={(event) => setForm((prev) => ({ ...prev, assetId: event.target.value }))} required disabled={loading || !matchingAssets.length}>
+                  <option value="">{matchingAssets.length ? "Pilih aset" : "Tidak ada aset yang cocok"}</option>
                   {matchingAssets.map((asset) => (
                     <option key={asset.id} value={asset.id}>
-                      {asset.assetCode}
+                      {asset.assetCode} — {asset.assetName}
                     </option>
                   ))}
                 </Select>)}
-              </Field>
+              </Field></div>
               {selectedAsset && <>
                 <div className={editingId ? "min-w-0" : "min-w-0 md:col-span-2"}>
                   <AssetDetail label="Nama Barang" value={selectedAsset.assetName} />
@@ -218,7 +271,7 @@ export function ServiceRecordsClient() {
                 </Select>
               </Field>
               <Field label="Status">
-                <Select value={form.status} onChange={(event) => setForm((prev) => ({ ...prev, status: event.target.value }))} required>
+                <Select value={form.status} onChange={(event) => setForm((prev) => ({ ...prev, status: event.target.value, completedDate: event.target.value === "SELESAI" ? (prev.completedDate || todayLocal()) : "" }))} required>
                   <option value="TERJADWAL">TERJADWAL</option>
                   <option value="SEDANG_DIKERJAKAN">SEDANG DIKERJAKAN</option>
                   <option value="SELESAI">SELESAI</option>
@@ -229,11 +282,17 @@ export function ServiceRecordsClient() {
                 <Input type="text" placeholder="Nama teknisi" value={form.technicianName} onChange={(event) => setForm((prev) => ({ ...prev, technicianName: event.target.value }))} />
               </Field></div>
               <Field label="Tanggal Dijadwalkan">
-                <Input type="date" value={form.scheduledDate} onChange={(event) => setForm((prev) => ({ ...prev, scheduledDate: event.target.value }))} />
+                <Input type="date" value={form.scheduledDate} onChange={(event) => setForm((prev) => ({ ...prev, scheduledDate: event.target.value }))} required={validateDates && form.type === "PREVENTIVE"} />
               </Field>
               <Field label="Tanggal Selesai">
-                <Input type="date" value={form.completedDate} onChange={(event) => setForm((prev) => ({ ...prev, completedDate: event.target.value }))} />
+                <Input type="date" value={form.completedDate} onChange={(event) => setForm((prev) => ({ ...prev, completedDate: event.target.value }))} required={validateDates && form.status === "SELESAI"} disabled={form.status !== "SELESAI"} />
               </Field>
+              {legacyDateIssue && <div className="grid justify-items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 md:col-span-2">
+                Status dan tanggal pada catatan lama perlu diperiksa. Data asli tetap tersimpan saat catatan atau teknisi diedit.
+                {form.status !== "SELESAI" && form.completedDate && <Button type="button" variant="outline" onClick={() => setForm((prev) => ({ ...prev, completedDate: "" }))}>
+                  Kosongkan tanggal selesai
+                </Button>}
+              </div>}
             </div>
 
             {form.type === "CORRECTIVE" && (
@@ -264,7 +323,7 @@ export function ServiceRecordsClient() {
 
             <div className="flex justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={() => setShowForm(false)}>Batal</Button>
-              <Button type="submit" disabled={saving}>Simpan Record</Button>
+              <Button type="submit" disabled={saving || !form.assetId}>Simpan Record</Button>
             </div>
           </form>
         </Modal>
@@ -285,7 +344,7 @@ export function ServiceRecordsClient() {
             search={search}
             onSearchChange={setSearch}
             placeholder="Cari aset, teknisi, tindakan..."
-            onReset={() => { setSearch(""); setTypeFilter("ALL"); setStatusFilter("ALL"); }}
+            onReset={() => { setSearch(""); setTypeFilter("ALL"); setStatusFilter("ALL"); setUnitFilter(""); setRoomFilter(""); setVisibleCount(10); }}
             filters={
               <>
                 <SearchFilter
@@ -311,10 +370,29 @@ export function ServiceRecordsClient() {
               </>
             }
           />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Select aria-label="Filter unit" className="h-9" value={unitFilter} onChange={(event) => {
+              setUnitFilter(event.target.value);
+              setRoomFilter("");
+              setVisibleCount(10);
+            }}>
+              <option value="">Semua unit</option>
+              {recordUnits.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+            <Select aria-label="Filter ruangan" className="h-9" value={roomFilter} onChange={(event) => {
+              setRoomFilter(event.target.value);
+              setVisibleCount(10);
+            }}>
+              <option value="">Semua ruangan</option>
+              {recordRooms.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+          </div>
 
           {loading ? <TableSkeleton /> : null}
-          {!loading && !rows.length ? <EmptyPanel title="Belum ada record" description="Belum ada riwayat service yang tercatat." /> : null}
-          {!loading && filteredRows.length > 0 && (
+          {!loading && loadError ? <div className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700"><span>{loadError}</span><Button type="button" variant="outline" onClick={() => void load()}>Coba Lagi</Button></div> : null}
+          {!loading && !loadError && !rows.length ? <EmptyPanel title="Belum ada record" description="Belum ada riwayat service yang tercatat." /> : null}
+          {!loading && !loadError && rows.length > 0 && !filteredRows.length ? <EmptyPanel title="Tidak ada record yang cocok" description="Ubah pencarian atau filter untuk melihat record lain." /> : null}
+          {!loading && !loadError && filteredRows.length > 0 && (
             <div className="grid gap-3">
               {filteredRows.slice(0, visibleCount).map((row) => (
                 <ServiceRecordItem key={row.id} row={row} onEdit={canUpdate ? () => openForm(row) : undefined} />
@@ -332,6 +410,20 @@ export function ServiceRecordsClient() {
       </Card>
     </PageStack>
   );
+}
+
+function locationOptions(
+  assets: Array<{ unit?: { id: string; name: string } | null; room?: { id: string; name: string } | null } | null>,
+  field: "unit" | "room"
+) {
+  const options = new Map<string, string>();
+  for (const asset of assets) {
+    const location = asset?.[field];
+    if (!location) continue;
+    options.set(location.id, field === "room" && asset?.unit ? `${location.name} — ${asset.unit.name}` : location.name);
+  }
+  return Array.from(options, ([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label, "id"));
 }
 
 function AssetDetail({ label, value }: { label: string; value: string }) {
@@ -355,12 +447,13 @@ function ServiceRecordItem({ row, onEdit }: { row: any; onEdit?: () => void }) {
                {humanizeEnum(row.status)}
              </Badge>
              <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">
-               {row.completedDate ? formatDateTime(row.completedDate) : row.scheduledDate ? formatDateTime(row.scheduledDate) : "Belum ada tgl"}
+               {row.completedDate ? formatDate(row.completedDate) : row.scheduledDate ? formatDate(row.scheduledDate) : "Belum ada tgl"}
              </span>
           </div>
           <h3 className="mt-2 break-words text-sm font-bold leading-snug text-slate-950">
             {row.asset?.assetCode || "-"} / {row.asset?.assetName || "-"}
           </h3>
+          <p className="mt-1 text-xs text-slate-700">Unit: {row.asset?.unit?.name || "—"} · Ruangan: {row.asset?.room?.name || "—"}</p>
           <div className="mt-1 text-xs text-muted-foreground font-semibold">
              Teknisi: {row.technicianName || "-"} | Biaya: Rp {Number(row.cost).toLocaleString("id-ID")}
           </div>

@@ -18,7 +18,8 @@ export type ScoringAsset = {
   conditionStatus: AssetConditionStatus;
   lifecycleStatus: AssetLifecycleStatus;
   warrantyEndDate?: Date | string | null;
-  serviceRecords?: Array<{ cost?: number | string | { toString(): string } | null }>;
+  category?: { name?: string | null } | null;
+  serviceRecords?: Array<{ type?: string; status?: string; cost?: number | string | { toString(): string } | null }>;
 };
 
 export type ScoreDetail = {
@@ -107,8 +108,9 @@ export function warrantyState(endDate?: Date | string | null): "ACTIVE" | "EXPIR
   return date.getTime() < Date.now() ? "EXPIRED" : "ACTIVE";
 }
 
-function sumRepairCost(asset: ScoringAsset) {
-  return (asset.serviceRecords || []).reduce((sum, repair) => sum + Number(repair.cost ?? 0), 0);
+export function getRepairHistory(asset: ScoringAsset) {
+  const repairs = (asset.serviceRecords || []).filter((record) => record.type === "CORRECTIVE" && record.status !== "DIBATALKAN");
+  return { count: repairs.length, cost: repairs.reduce((sum, repair) => sum + Number(repair.cost ?? 0), 0) };
 }
 
 function statusForScore(score: number): AiScoreStatus {
@@ -136,8 +138,7 @@ export function scoreAsset(asset: ScoringAsset): ScoreResult {
       : asset.purchaseDate
     : null;
   const assetAge = purchaseDate && !Number.isNaN(purchaseDate.getTime()) ? differenceInYears(new Date(), purchaseDate) : 0;
-  const repairCount = asset.serviceRecords?.length || 0;
-  const repairCost = sumRepairCost(asset);
+  const { count: repairCount, cost: repairCost } = getRepairHistory(asset);
 
   const add = (factor: string, scoreImpact: number, message: string, recommendation?: AiRecommendationType) => {
     score += scoreImpact;
@@ -154,6 +155,13 @@ export function scoreAsset(asset: ScoringAsset): ScoreResult {
   if (warranty === "UNKNOWN") dataQualityWarnings.push("Tanggal akhir garansi belum tersedia; faktor garansi tidak menambah skor.");
   if (!purchaseDate || Number.isNaN(purchaseDate.getTime())) {
     dataQualityWarnings.push("Tanggal pembelian belum tersedia atau tidak valid; faktor umur aset tidak menambah skor.");
+  }
+  const computerCategory = /^(komputer( pc)?|laptop|mini pc|all in one|server( pc)?)$/i.test(asset.category?.name?.trim() || "");
+  if (computerCategory) {
+    const missing = [
+      ["prosesor", asset.processor], ["RAM", asset.ram], ["penyimpanan", asset.storage], ["sistem operasi", asset.operatingSystem]
+    ].filter(([, value]) => /^(|-|n\/a|tidak ada)$/i.test(value?.trim() || "")).map(([label]) => label);
+    if (missing.length) dataQualityWarnings.push(`Spesifikasi belum tersedia: ${missing.join(", ")}.`);
   }
   if (repairCount > 3) add("Frekuensi perbaikan", 25, "Jumlah perbaikan lebih dari 3 kali.", "GANTI_PERANGKAT");
   if (repairCost > 1000000) add("Biaya perbaikan", 20, "Total biaya perbaikan lebih dari Rp1.000.000.", "GANTI_PERANGKAT");
@@ -184,8 +192,7 @@ export function createAssetInputHash(
     model?: string;
   } = {}
 ): string {
-  const repairCount = asset.serviceRecords?.length || 0;
-  const repairCost = sumRepairCost(asset);
+  const { count: repairCount, cost: repairCost } = getRepairHistory(asset);
 
   const payload = {
     assetId: (asset as any).id || asset.assetCode,
@@ -203,8 +210,9 @@ export function createAssetInputHash(
     scoreStatus: score.scoreStatus,
     recommendationTypes: [...score.recommendationTypes].sort(),
     details: score.details.map((d) => `${d.factor}:${d.scoreImpact}`).join("|"),
-    ruleVersion: options.ruleVersion || "1.0.0",
-    promptVersion: options.promptVersion || "1.0.0",
+    dataQualityWarnings: score.dataQualityWarnings,
+    ruleVersion: options.ruleVersion || "1.1.0",
+    promptVersion: options.promptVersion || "1.1.0",
     provider: options.provider || "default",
     model: options.model || "default"
   };
@@ -221,14 +229,16 @@ export function generateRuleEngineOutput(asset: ScoringAsset, score: ScoreResult
         ? `Rencanakan upgrade komponen: ${score.recommendationTypes.join(", ") || "komponen utama"}.`
         : score.scoreStatus === "PERLU_DIPANTAU"
           ? "Pantau perangkat melalui maintenance berkala."
-          : "Perangkat dalam kondisi aman untuk digunakan.";
+          : score.dataQualityWarnings.length
+            ? "Lengkapi data aset sebelum menyimpulkan tingkat risikonya."
+            : "Perangkat dalam kondisi aman untuk digunakan.";
 
   return {
     ruleSummary: `${asset.assetCode} - ${asset.assetName} memperoleh skor ${score.score}/100 (${score.scoreStatus}).`,
     technicalRecommendation,
     priority: score.priority,
     recommendationTypes: score.recommendationTypes,
-    ruleReason: reasons || "Tidak ada faktor risiko signifikan terdeteksi.",
+    ruleReason: reasons || (score.dataQualityWarnings.length ? "Risiko belum dapat dinilai secara lengkap." : "Tidak ada faktor risiko signifikan terdeteksi."),
     nextAction:
       score.score >= 60
         ? "Masukkan aset ke rencana evaluasi anggaran IT tahun depan."

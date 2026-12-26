@@ -46,7 +46,8 @@ export async function GET(request: NextRequest) {
           conditionStatus: true,
           lifecycleStatus: true,
           warrantyEndDate: true,
-          serviceRecords: { select: { cost: true } }
+          category: { select: { name: true } },
+          serviceRecords: { select: { type: true, status: true, cost: true } }
         },
         orderBy: { assetCode: "asc" },
         ...(take ? { take } : {})
@@ -72,6 +73,7 @@ export async function GET(request: NextRequest) {
       data: {
         mode,
         threshold: AI_MODE_SCORE_THRESHOLDS[mode],
+        maxFullAssets,
         matchingAssets: matchingCount,
         assetsToEvaluate: assets.length,
         eligibleAiAssets: eligible.length,

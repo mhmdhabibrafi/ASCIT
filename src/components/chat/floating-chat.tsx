@@ -84,7 +84,9 @@ function parseInline(text: string) {
 }
 
 export function FloatingChat() {
-  const { status } = useSession();
+  const { data: session, status } = useSession();
+  const userId = session?.user?.permissions?.includes("ai:analyze") ? session.user.id : undefined;
+  const historyKey = userId ? `ascit-chat-history:${userId}` : null;
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -94,7 +96,8 @@ export function FloatingChat() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem("ascit-chat-history");
+    const saved = historyKey ? localStorage.getItem(historyKey) : null;
+    setMessages([]);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -103,13 +106,13 @@ export function FloatingChat() {
         console.error("Failed to parse chat history", e);
       }
     }
-  }, []);
+  }, [historyKey]);
 
   useEffect(() => {
-    if (messages.length > 0) {
-      localStorage.setItem("ascit-chat-history", JSON.stringify(messages.slice(-50)));
+    if (historyKey && messages.length > 0) {
+      localStorage.setItem(historyKey, JSON.stringify(messages.slice(-30)));
     }
-  }, [messages]);
+  }, [messages, historyKey]);
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => {
@@ -136,7 +139,7 @@ export function FloatingChat() {
     if (!text || loading) return;
 
     const userMsg: Message = { role: "user", content: text };
-    const nextMessages = [...messages, userMsg];
+    const nextMessages = [...messages.filter((message) => message.content.trim()), userMsg].slice(-30);
     setMessages(nextMessages);
     setInput("");
     if (inputRef.current) {
@@ -164,37 +167,24 @@ export function FloatingChat() {
         const reader = response.body?.getReader();
         if (reader) {
           const decoder = new TextDecoder();
-          let done = false;
+          let buffer = "";
           let currentContent = "";
-          
-          while (!done) {
-            const { value, done: readerDone } = await reader.read();
-            done = readerDone;
-            if (value) {
-              const chunk = decoder.decode(value, { stream: true });
-              const lines = chunk.split('\\n');
-              for (const line of lines) {
-                if (line.startsWith('data: ')) {
-                  const dataStr = line.slice(6);
-                  if (dataStr === '[DONE]') break;
-                  try {
-                    const data = JSON.parse(dataStr);
-                    if (data.token) {
-                      currentContent += data.token;
-                      setMessages(prev => {
-                        const newMsgs = [...prev];
-                        if (newMsgs[assistantMsgIndex]) {
-                          newMsgs[assistantMsgIndex].content = currentContent;
-                        }
-                        return newMsgs;
-                      });
-                      scrollToBottom();
-                    }
-                  } catch (e) {}
-                }
-              }
+          while (true) {
+            const { value, done } = await reader.read();
+            buffer += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            for (const line of lines) {
+              if (!line.startsWith("data: ") || line.trimEnd() === "data: [DONE]") continue;
+              const data = JSON.parse(line.slice(6));
+              if (typeof data.token === "string") currentContent += data.token;
             }
+            const content = currentContent;
+            setMessages((prev) => prev.map((message, index) => index === assistantMsgIndex ? { ...message, content } : message));
+            scrollToBottom();
+            if (done) break;
           }
+          if (!currentContent.trim()) throw new Error("Ollama belum memberikan jawaban. Silakan coba lagi.");
         }
       } else {
         const json = await response.json();
@@ -235,10 +225,10 @@ export function FloatingChat() {
 
   const resetChat = () => {
     setMessages([]);
-    localStorage.removeItem("ascit-chat-history");
+    if (historyKey) localStorage.removeItem(historyKey);
   };
 
-  if (status !== "authenticated") return null;
+  if (status !== "authenticated" || !userId) return null;
 
   return (
     <>
@@ -252,7 +242,8 @@ export function FloatingChat() {
             : "bg-gradient-to-br from-emerald-600 to-emerald-800 hover:from-emerald-500 hover:to-emerald-700"
         )}
         title="ASCIT Assistant"
-        aria-label="Buka chat assistant"
+        aria-label={open ? "Tutup ASCIT Assistant" : "Buka ASCIT Assistant"}
+        aria-expanded={open}
       >
         {open ? (
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
@@ -266,14 +257,7 @@ export function FloatingChat() {
         )}
       </button>
 
-      <div
-        className={cn(
-          "fixed bottom-24 right-6 z-50 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl transition-all duration-300 origin-bottom-right",
-          open
-            ? "w-[380px] h-[520px] opacity-100 scale-100 pointer-events-auto"
-            : "w-[380px] h-[520px] opacity-0 scale-90 pointer-events-none"
-        )}
-      >
+      {open && <div className="fixed inset-x-3 bottom-24 z-50 flex h-[min(520px,calc(100dvh-7rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:right-6 sm:w-[380px]">
         <div className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-emerald-700 to-emerald-900 px-4 py-3.5 text-white shrink-0">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 backdrop-blur">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5">
@@ -316,7 +300,7 @@ export function FloatingChat() {
                   {[
                     "Berapa total aset IT saat ini?",
                     "Aset mana yang perlu segera diganti?",
-                    "Ringkasan kondisi aset per unit",
+                    "Berapa aset yang sudah dan belum preventive tahun ini?",
                     "Tips merawat laptop kantor"
                   ].map((q) => (
                     <button
@@ -388,6 +372,7 @@ export function FloatingChat() {
               onChange={handleInput}
               onKeyDown={handleKeyDown}
               disabled={loading}
+              maxLength={4000}
               rows={1}
             />
             <button
@@ -412,7 +397,7 @@ export function FloatingChat() {
             Powered by Ollama &middot; Khusus inventaris IT
           </div>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

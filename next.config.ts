@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: process.env.DOCKER_BUILD === "1" ? "standalone" : undefined,
+  // ExcelJS loads its optional S3 adapter only when opening files from S3.
+  serverExternalPackages: ["exceljs"],
   typedRoutes: false,
   generateBuildId: async () => `build-${Date.now()}`,
   async headers() {

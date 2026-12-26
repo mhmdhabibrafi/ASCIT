@@ -116,7 +116,11 @@ export function getAssetAge(purchaseDate?: Date | string | null) {
 }
 
 export function toCsv(rows: Array<Record<string, unknown>>, columns: Array<[string, string]>) {
-  const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const escape = (value: unknown) => {
+    const text = String(value ?? "");
+    const safe = typeof value === "string" && /^[\s\u0000-\u001f]*[=+\-@]/.test(text) ? `'${text}` : text;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const header = columns.map(([, label]) => escape(label)).join(",");
   const body = rows.map((row) => columns.map(([key]) => escape(row[key])).join(",")).join("\n");
   return `${header}\n${body}`;

@@ -1,9 +1,8 @@
-import { getServerSession } from "next-auth";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarDays, CheckCircle2, ChevronRight, Clock3, Cpu, ExternalLink, HardDrive, Hospital, Laptop, MapPin, MemoryStick, PackageSearch, ShieldCheck, Tag, UserRound, Wrench } from "lucide-react";
-import { authOptions } from "@/lib/auth";
+import { requireSession } from "@/lib/api";
 import { hospitalBrand, systemBrand } from "@/lib/branding";
 import { prisma } from "@/lib/prisma";
 import { formatDate, humanizeEnum } from "@/lib/utils";
@@ -13,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const asset = await prisma.asset.findFirst({
-    where: { deletedAt: null, OR: [{ qrToken: decodeURIComponent(token) }, { assetCode: decodeURIComponent(token) }] },
+    where: { deletedAt: null, qrToken: decodeURIComponent(token) },
     select: { assetCode: true, assetName: true }
   });
   return {
@@ -27,7 +26,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
   const value = decodeURIComponent(token);
   const [asset, session] = await Promise.all([
     prisma.asset.findFirst({
-      where: { deletedAt: null, OR: [{ qrToken: value }, { assetCode: value }] },
+      where: { deletedAt: null, qrToken: value },
       include: {
         category: true,
         segment: true,
@@ -43,7 +42,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
         }
       }
     }),
-    getServerSession(authOptions)
+    requireSession().then((result) => result.session)
   ]);
   if (!asset) notFound();
 
@@ -51,7 +50,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
     ? Math.max(0, new Date().getFullYear() - new Date(asset.purchaseDate).getFullYear())
     : null;
   const warrantyActive = Boolean(asset.warrantyEndDate && new Date(asset.warrantyEndDate) >= new Date());
-  const details = [
+  const internalDetails = [
     ["Kategori", asset.category?.name, Tag],
     ["Segmen", asset.segment?.name, PackageSearch],
     ["Merek", asset.brand?.name, Laptop],
@@ -66,6 +65,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
     ["Vendor", asset.vendor?.name, Hospital],
     ["Penanggung Jawab", asset.responsibleUser?.name, UserRound]
   ] as const;
+  const details = session ? internalDetails : internalDetails.filter(([label]) => label === "Kategori" || label === "Merek");
 
   return (
     <main className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
@@ -92,21 +92,21 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
                 <span className="rounded-full bg-slate-100 px-3 py-1 font-mono text-xs font-bold text-slate-600">{asset.assetCode}</span>
               </div>
               <h1 className="mt-4 break-words text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">{asset.assetName}</h1>
-              <div className="mt-3 flex items-center flex-wrap gap-1.5 text-sm font-medium leading-6 text-slate-600">
+              {session && <div className="mt-3 flex items-center flex-wrap gap-1.5 text-sm font-medium leading-6 text-slate-600">
                 <MapPin className="h-4 w-4 shrink-0 text-emerald-600" />
                 <span className="font-bold text-slate-800">{asset.unit?.name || "-"}</span>
                 <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
                 <span className="font-semibold text-slate-600">{asset.room?.name || "-"}</span>
-              </div>
+              </div>}
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:max-w-[320px] lg:justify-end">
+            {session && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:max-w-[320px] lg:justify-end">
               <Status label="Kondisi" value={humanizeEnum(asset.conditionStatus)} good={asset.conditionStatus === "BAIK"} />
               <Status label="Lifecycle" value={humanizeEnum(asset.lifecycleStatus)} good={asset.lifecycleStatus === "AKTIF"} />
-            </div>
+            </div>}
           </div>
         </section>
 
-        <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <section className={`grid gap-5 ${session ? "lg:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-4">
               <PackageSearch className="h-5 w-5 text-emerald-700" />
@@ -122,7 +122,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
             </div>
           </div>
 
-          <aside className="grid content-start gap-4">
+          {session && <aside className="grid content-start gap-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-emerald-700" /><h2 className="font-bold">Garansi</h2></div>
               <div className={`mt-4 rounded-xl p-4 ${warrantyActive ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
@@ -142,7 +142,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
                 )) : <p className="rounded-xl bg-slate-50 p-4 text-sm font-medium text-slate-500">Belum ada riwayat service.</p>}
               </div>
             </div>
-          </aside>
+          </aside>}
         </section>
 
         {session ? (
@@ -159,7 +159,7 @@ export default async function PublicAssetPage({ params }: { params: Promise<{ to
             <span className="font-bold text-emerald-700">{hospitalBrand.name}</span>. All rights reserved.
           </div>
           <div className="font-medium text-slate-400">
-            <b className="text-slate-600">{systemBrand.name}</b> v1.1.0
+            <b className="text-slate-600">{systemBrand.name}</b> v{systemBrand.version}
           </div>
         </div>
       </footer>

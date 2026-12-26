@@ -25,6 +25,7 @@ scratch/
 # Backups & Database Dumps (Sensitive Hospital Data)
 backups/
 *.sql
+!prisma/migrations/**/migration.sql
 *.tar.gz
 *.zip
 *.bak

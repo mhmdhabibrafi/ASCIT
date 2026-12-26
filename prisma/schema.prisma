@@ -37,6 +37,7 @@ enum AssetLifecycleStatus {
 enum MutationApprovalStatus {
   MENUNGGU
   DISETUJUI
+  SELESAI
   DITOLAK
   DIBATALKAN
 }

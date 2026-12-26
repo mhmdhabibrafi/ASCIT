@@ -1,10 +1,16 @@
 import { execFile } from "child_process";
+import { createReadStream } from "node:fs";
+import { mkdtemp, rmdir, stat, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
 import { promisify } from "util";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession, hasSessionPermission } from "@/lib/api";
 import { Permission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { postgresEnvironment, postgresTool } from "@/lib/postgres-client";
+import { systemBrand } from "@/lib/branding";
 
 const execFileAsync = promisify(execFile);
 
@@ -37,23 +43,32 @@ export async function GET(request: NextRequest) {
   const dateStr = new Date().toISOString().replace(/T/, "_").replace(/\..+/, "").replace(/:/g, "-");
   
   if (format === "sql") {
+    let tempDir: string | undefined;
+    let backupFile: string | undefined;
+    const cleanup = async () => {
+      if (backupFile) await unlink(backupFile).catch(() => {});
+      if (tempDir) await rmdir(tempDir).catch(() => {});
+    };
     try {
       const connUrl = process.env.DATABASE_URL;
       if (!connUrl) {
         throw new Error("DATABASE_URL tidak terdefinisi di environment.");
       }
 
-      const { stdout } = await execFileAsync(postgresTool("pg_dump"), [
-        "-F", "p", "--clean", "--if-exists", "--inserts", "--no-owner", "--no-acl"
+      tempDir = await mkdtemp(join(tmpdir(), "ascit-backup-"));
+      backupFile = join(tempDir, "backup.sql");
+      await execFileAsync(postgresTool("pg_dump"), [
+        "-F", "p", "--clean", "--if-exists", "--inserts", "--no-owner", "--no-acl", "-f", backupFile
       ], {
         env: postgresEnvironment(connUrl),
         windowsHide: true,
-        timeout: 120000,
-        maxBuffer: 64 * 1024 * 1024 // 64 MB max buffer
+        timeout: 120000
       });
-      if (!stdout.trim()) throw new Error("Backup kosong.");
+      if (!(await stat(backupFile)).size) throw new Error("Backup kosong.");
+      const stream = createReadStream(backupFile);
+      stream.once("close", () => { void cleanup(); });
 
-      return new NextResponse(stdout, {
+      return new NextResponse(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
         status: 200,
         headers: {
           "Content-Type": "application/sql",
@@ -62,6 +77,7 @@ export async function GET(request: NextRequest) {
         }
       });
     } catch (error) {
+      await cleanup();
       console.error("SQL Backup failed:", error instanceof Error ? error.name : "Unknown error");
       return NextResponse.json({ 
         error: "Gagal membuat backup SQL. Pastikan pg_dump terinstal dan dapat diakses."
@@ -74,7 +90,7 @@ export async function GET(request: NextRequest) {
     const data = {
       backupMetadata: {
         exportedAt: new Date(),
-        version: "1.1.0",
+        version: systemBrand.version,
         system: "ASCIT"
       },
       roles: await prisma.role.findMany(),
@@ -104,6 +120,9 @@ export async function GET(request: NextRequest) {
     };
 
     const jsonStr = JSON.stringify(data, null, 2);
+    if (Buffer.byteLength(jsonStr) > 64 * 1024 * 1024) {
+      return NextResponse.json({ error: "Backup JSON melebihi 64 MB. Gunakan backup SQL untuk database besar." }, { status: 413 });
+    }
     return new NextResponse(jsonStr, {
       status: 200,
       headers: {
@@ -167,4 +186,3 @@ export async function POST() {
     }, { status: 500 });
   }
 }
-

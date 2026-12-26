@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { forbidden, hasSessionPermission, requireSession, requestIp } from "@/lib/api";
-import { Permission } from "@/lib/permissions";
+import { canManageUserRole, Permission } from "@/lib/permissions";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
@@ -57,6 +57,9 @@ export async function POST(request: NextRequest) {
   if (!isStrongPassword(body.password)) {
     return NextResponse.json({ error: "Password minimal 8 karakter dan harus berisi huruf serta angka." }, { status: 400 });
   }
+  const assignedRole = await prisma.role.findUnique({ where: { id: body.roleId } });
+  if (!assignedRole) return NextResponse.json({ error: "Role tidak ditemukan." }, { status: 400 });
+  if (!canManageUserRole(session.user.permissions || [], assignedRole.permissions, assignedRole.name)) return forbidden();
 
   const email = String(body.email).toLowerCase().trim();
   const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
@@ -96,6 +99,14 @@ export async function PATCH(request: NextRequest) {
 
   const body = await request.json();
   if (!body.id) return NextResponse.json({ error: "ID user wajib diisi." }, { status: 400 });
+  const target = await prisma.user.findUnique({ where: { id: body.id }, include: { role: true } });
+  if (!target) return NextResponse.json({ error: "User tidak ditemukan." }, { status: 404 });
+  if (!canManageUserRole(session.user.permissions || [], target.role.permissions, target.role.name)) return forbidden();
+  if (body.roleId) {
+    const assignedRole = await prisma.role.findUnique({ where: { id: body.roleId } });
+    if (!assignedRole) return NextResponse.json({ error: "Role tidak ditemukan." }, { status: 400 });
+    if (!canManageUserRole(session.user.permissions || [], assignedRole.permissions, assignedRole.name)) return forbidden();
+  }
 
   // Prevent deactivating oneself
   if (body.id === session.user.id && typeof body.isActive === "boolean" && !body.isActive) {
@@ -164,6 +175,8 @@ export async function DELETE(request: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "User tidak ditemukan." }, { status: 404 });
   }
+  const targetRole = await prisma.role.findUnique({ where: { id: user.roleId } });
+  if (!targetRole || !canManageUserRole(session.user.permissions || [], targetRole.permissions, targetRole.name)) return forbidden();
 
   try {
     await prisma.$transaction([

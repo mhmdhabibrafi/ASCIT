@@ -1,4 +1,4 @@
-import type { ScoreResult, ScoringAsset } from "@/lib/ai/scoring-engine";
+import { getRepairHistory, warrantyState, type ScoreResult, type ScoringAsset } from "@/lib/ai/scoring-engine";
 import { prisma } from "@/lib/prisma";
 import { differenceInYears } from "date-fns";
 
@@ -126,7 +126,7 @@ export function parseAiJsonResponse(content: string, asset: ScoringAsset, score:
 
 export function messagesEndpoint(baseUrl: string) {
   if (baseUrl.includes("11434")) {
-    return `${baseUrl.replace(/\/$/, "")}/chat`;
+    return `${baseUrl.replace(/\/$/, "").replace(/\/api$/, "")}/api/chat`;
   }
   if (baseUrl.includes("openai") || baseUrl.includes("groq") || baseUrl.includes("/v1")) {
     return `${baseUrl.replace(/\/$/, "")}/chat/completions`;
@@ -157,12 +157,14 @@ export function errorMessage(status: number, payload: unknown) {
 }
 
 export function simplifyAssetData(asset: ScoringAsset) {
+  const purchaseDate = asset.purchaseDate ? new Date(asset.purchaseDate) : null;
+  const repairs = getRepairHistory(asset);
   return {
     kode: asset.assetCode,
     nama: asset.assetName,
     kategori: (asset as any).category?.name || (asset as any).category || "Umum",
     unit: (asset as any).unit?.name || "Umum",
-    umurTahun: asset.purchaseDate ? differenceInYears(new Date(), new Date(asset.purchaseDate)) : 0,
+    umurTahun: purchaseDate && Number.isFinite(purchaseDate.getTime()) ? differenceInYears(new Date(), purchaseDate) : null,
     spesifikasi: {
       processor: asset.processor || "-",
       ram: asset.ram || "-",
@@ -171,24 +173,26 @@ export function simplifyAssetData(asset: ScoringAsset) {
     },
     kondisi: asset.conditionStatus,
     lifecycle: asset.lifecycleStatus,
-    garansiAktif: asset.warrantyEndDate ? new Date(asset.warrantyEndDate).getTime() > Date.now() : false,
+    statusGaransi: warrantyState(asset.warrantyEndDate),
     riwayatPerbaikan: {
-      jumlah: asset.serviceRecords?.length || 0,
-      totalBiaya: (asset.serviceRecords || []).reduce((sum, r) => sum + Number(r.cost || 0), 0)
+      jumlah: repairs.count,
+      totalBiaya: repairs.cost
     }
   };
 }
 
 export function buildAssetPrompt(simplifiedAsset: any, score: ScoreResult) {
   return `Evaluasi Aset IT (${simplifiedAsset.kode} - ${simplifiedAsset.nama}):
-Unit: ${simplifiedAsset.unit}, Kategori: ${simplifiedAsset.kategori}, Umur: ${simplifiedAsset.umurTahun}th, Kondisi: ${simplifiedAsset.kondisi}
+Unit: ${simplifiedAsset.unit}, Kategori: ${simplifiedAsset.kategori}, Umur: ${simplifiedAsset.umurTahun === null ? "tidak diketahui" : simplifiedAsset.umurTahun + " tahun"}, Kondisi: ${simplifiedAsset.kondisi}
 Hardware: Proc ${simplifiedAsset.spesifikasi.processor}, RAM ${simplifiedAsset.spesifikasi.ram}, Storage ${simplifiedAsset.spesifikasi.storage}, OS ${simplifiedAsset.spesifikasi.os}
-Perbaikan: ${simplifiedAsset.riwayatPerbaikan.jumlah}x (Rp${simplifiedAsset.riwayatPerbaikan.totalBiaya}), Garansi Aktif: ${simplifiedAsset.garansiAktif}
+Perbaikan korektif: ${simplifiedAsset.riwayatPerbaikan.jumlah}x (Rp${simplifiedAsset.riwayatPerbaikan.totalBiaya}), Status garansi: ${simplifiedAsset.statusGaransi}
 Skor Risiko Rule Engine: ${score.score}/100, Prioritas: ${score.priority}, Rekomendasi: ${score.recommendationTypes.join(", ")}
 Faktor Pemicu: ${score.details.map((d: any) => d.message).join("; ")}
+Data belum lengkap: ${score.dataQualityWarnings.join(" ") || "-"}
 
 ATURAN KETAT:
 - Jangan menghitung ulang skor atau mengubah klasifikasi.
+- Jangan menebak data yang kosong atau menyimpulkan aset aman jika data belum lengkap.
 - Jawab dalam Bahasa Indonesia formal, ringkas, dan teknis.
 - Kembalikan HANYA format JSON valid tanpa text pembuka/penutup, tanpa markdown block.
 {

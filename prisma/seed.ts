@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import QRCode from "qrcode";
+import { randomBytes } from "node:crypto";
 import { settingDefinitions } from "../src/lib/system-settings";
 import { ROLE_PERMISSIONS } from "../src/lib/permissions";
 
@@ -19,18 +20,24 @@ function scoreStatus(score: number) {
 
 function seedPassword(envName: string) {
   const value = process.env[envName]?.trim();
-  const isPlaceholder = value ? /ganti|change-this|password/i.test(value) : true;
+  const isPlaceholder = value ? /^(ganti|change-this)/i.test(value) : true;
   if (value && !isPlaceholder && value.length >= 8 && /[A-Za-z]/.test(value) && /\d/.test(value)) {
     return value;
   }
-  // Default password fallback for demo/dummy seeding
-  return "DemoPassword123";
+  if (process.env.ALLOW_DEMO_PASSWORDS === "true" && process.env.NODE_ENV !== "production") return "DemoPassword123";
+  throw new Error(`${envName} wajib berisi password kuat. Untuk data demo lokal, jalankan db:setup -- --demo.`);
 }
 
 async function main() {
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_DESTRUCTIVE_SEED !== "true") {
     throw new Error("Seed destruktif diblokir di production. Gunakan migration atau set ALLOW_DESTRUCTIVE_SEED=true secara eksplisit.");
   }
+  const seedPasswords = {
+    admin: seedPassword("SEED_ADMIN_PASSWORD"),
+    staf: seedPassword("SEED_STAF_PASSWORD"),
+    kepala: seedPassword("SEED_KEPALA_PASSWORD"),
+    manajemen: seedPassword("SEED_MANAJEMEN_PASSWORD")
+  };
   await prisma.aiRecommendationDetail.deleteMany();
   await prisma.aiAssetRecommendation.deleteMany();
   await prisma.aiAnalysisRun.deleteMany();
@@ -75,7 +82,7 @@ async function main() {
       data: {
         email: "admin@ascit.local",
         name: "Admin IT Demo",
-        passwordHash: await password(seedPassword("SEED_ADMIN_PASSWORD")),
+        passwordHash: await password(seedPasswords.admin),
         roleId: roles.ADMIN_IT.id
       }
     }),
@@ -83,7 +90,7 @@ async function main() {
       data: {
         email: "staf@ascit.local",
         name: "Staff IT Demo",
-        passwordHash: await password(seedPassword("SEED_STAF_PASSWORD")),
+        passwordHash: await password(seedPasswords.staf),
         roleId: roles.STAF_IT.id
       }
     }),
@@ -91,7 +98,7 @@ async function main() {
       data: {
         email: "kepala@ascit.local",
         name: "Kepala IT Demo",
-        passwordHash: await password(seedPassword("SEED_KEPALA_PASSWORD")),
+        passwordHash: await password(seedPasswords.kepala),
         roleId: roles.KEPALA_IT.id
       }
     }),
@@ -99,7 +106,7 @@ async function main() {
       data: {
         email: "manajemen@ascit.local",
         name: "Manajemen Eksekutif Demo",
-        passwordHash: await password(seedPassword("SEED_MANAJEMEN_PASSWORD")),
+        passwordHash: await password(seedPasswords.manajemen),
         roleId: roles.MANAJEMEN.id
       }
     })
@@ -303,7 +310,7 @@ async function main() {
       ipAddress,
       macAddress
     ] = item;
-    const qrToken = `ASCIT-${assetCode}`;
+    const qrToken = `ASCIT-${randomBytes(18).toString("base64url")}`;
     const qrCodeUrl = await QRCode.toDataURL(`${process.env.NEXTAUTH_URL || "http://localhost:3000"}/public/assets/${encodeURIComponent(qrToken)}`);
     const asset = await prisma.asset.create({
       data: {

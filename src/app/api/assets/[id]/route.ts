@@ -122,11 +122,8 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
       ? new Date(body.purchaseDate)
       : null
     : current.purchaseDate;
-  const shouldRegenerateQr = assetCode !== current.assetCode;
-  const qrToken = shouldRegenerateQr ? `ASCIT-${assetCode}` : current.qrToken;
-  const qrCodeUrl = shouldRegenerateQr
-    ? await QRCode.toDataURL(`${requestOrigin(request)}/public/assets/${encodeURIComponent(qrToken)}`, { width: 600, margin: 1, errorCorrectionLevel: "H" })
-    : current.qrCodeUrl;
+  const qrToken = current.qrToken;
+  const qrCodeUrl = current.qrCodeUrl;
 
   // ponytail: helper — if key is in body, use body value (even null/""); otherwise keep current
   const pick = (key: string, fallback: unknown) =>
